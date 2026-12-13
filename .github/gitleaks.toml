@@ -1,0 +1,37 @@
+# Used by .github/workflows/security.yml. Extends the default gitleaks rules.
+# Every entry below was checked by hand and is not a credential. Keep the paths narrow: a new
+# finding outside them fails the scan and needs a look.
+title = "remote-engine gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Bootstrap interface manifests list SHA-256 hashes of the web client files"
+targetRules = ["generic-api-key", "discord-api-token"]
+paths = ['''bootstrap/v1/interfaces/.*\.json''']
+
+[[allowlists]]
+description = "Test fixtures with made-up tokens, keys and truncated PEM headers"
+targetRules = ["generic-api-key", "private-key"]
+paths = ['''backend/tests/.*''', '''frontend/test/.*''']
+
+[[allowlists]]
+description = "Sample WebSocket handshake keys from RFC 6455 in the rendezvous smoke tests"
+targetRules = ["generic-api-key"]
+paths = ['''deploy/powerdns/mw-rendezvous/.*''']
+
+[[allowlists]]
+description = "Variable names that mention a key, not key material"
+targetRules = ["generic-api-key"]
+paths = ['''backend/src/network/AcmeClient\.h''']
+
+[[allowlists]]
+description = "HEVC parser fields (maxDecPicBufferingMinus1) match the vault token pattern"
+targetRules = ["vault-service-token"]
+paths = ['''backend/native-host/src/encode/.*''']
+
+[[allowlists]]
+description = "Development certificate key that upstream committed once and stopped tracking. It is not used by Remote, which generates its own."
+targetRules = ["private-key"]
+paths = ['''backend/cert/key\.pem''']
