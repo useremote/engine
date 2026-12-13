@@ -42,18 +42,28 @@ int main(int argc, char** argv)
     std::string line, codec;
     if (!std::getline(std::cin, line)) return 1;
     std::istringstream settings(line);
-    bool audio, focused;
+    bool audio;
+    std::string source;
     int pipeline;
     if (!(settings >> cfg.width >> cfg.height >> cfg.fps >> cfg.bitrateKbps >> audio >>
           cfg.captureCursor >> cfg.displayId >> codec >> cfg.hdr >> cfg.yuv444 >> cfg.muteHostAudio >>
-          focused >> cfg.fitRequestedBox >> cfg.allowUpscale >> cfg.followDisplayShape >>
-          cfg.intraRefresh >> cfg.governorFloorPercent >> pipeline) ||
+          source >> cfg.fitRequestedBox >> cfg.allowUpscale >> cfg.followDisplayShape >>
+          cfg.intraRefresh >> cfg.governorFloorPercent >> pipeline >>
+          cfg.encodeGpuId >> cfg.tuning.nvencPreset >> cfg.tuning.vplTargetUsage >>
+          cfg.tuning.vbvFrames >> cfg.tuning.dpbFrames >> cfg.tuning.vplWinBrcFrames >>
+          cfg.tuning.nvencMinQp) ||
         cfg.width < 0 || cfg.width > 8192 || cfg.height < 0 || cfg.height > 8192 ||
         cfg.fps < 0 || cfg.fps > 240 || cfg.bitrateKbps < 500 || cfg.bitrateKbps > 250000) return 1;
     if (cfg.governorFloorPercent < 1 || cfg.governorFloorPercent > 100) return 1;
     cfg.videoPipeline = pipeline == 11 ? VideoPipeline::D3d11 :
                         pipeline == 12 ? VideoPipeline::D3d12 : VideoPipeline::Auto;
-    cfg.audioSource.source = focused ? AudioSource::FocusedApp : AudioSource::AllApps;
+    if (source != "focused" && source != "all" && source.rfind("app:", 0) != 0) return 1;
+    cfg.audioSource = parseAudioSource(source);
+    const auto& t = cfg.tuning;
+    if (cfg.encodeGpuId < -1 || cfg.encodeGpuId > 63 || t.nvencPreset < 0 || t.nvencPreset > 7 ||
+        t.vplTargetUsage < 0 || t.vplTargetUsage > 7 || t.vbvFrames < 0 || t.vbvFrames > 16 ||
+        t.dpbFrames < 0 || t.dpbFrames > 16 || t.vplWinBrcFrames < 0 || t.vplWinBrcFrames > 600 ||
+        t.nvencMinQp < -1 || t.nvencMinQp > 255 || !(settings >> std::ws).eof()) return 1;
     cfg.maxFps = cfg.fps;
     cfg.clientCodecs = {codec == "av1" ? Codec::Av1 : codec == "hevc" ? Codec::Hevc : Codec::H264};
     cfg.muteHostAudio &= audio && cfg.allowElevatedInput;
