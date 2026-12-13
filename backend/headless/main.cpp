@@ -42,11 +42,15 @@ int main(int argc, char** argv)
     std::string line, codec;
     if (!std::getline(std::cin, line)) return 1;
     std::istringstream settings(line);
-    bool audio;
+    bool audio, focused;
     if (!(settings >> cfg.width >> cfg.height >> cfg.fps >> cfg.bitrateKbps >> audio >>
-          cfg.captureCursor >> cfg.displayId >> codec >> cfg.hdr >> cfg.yuv444 >> cfg.muteHostAudio) ||
+          cfg.captureCursor >> cfg.displayId >> codec >> cfg.hdr >> cfg.yuv444 >> cfg.muteHostAudio >>
+          focused >> cfg.fitRequestedBox >> cfg.allowUpscale >> cfg.followDisplayShape >>
+          cfg.intraRefresh >> cfg.governorFloorPercent) ||
         cfg.width < 0 || cfg.width > 8192 || cfg.height < 0 || cfg.height > 8192 ||
         cfg.fps < 0 || cfg.fps > 240 || cfg.bitrateKbps < 500 || cfg.bitrateKbps > 250000) return 1;
+    if (cfg.governorFloorPercent < 1 || cfg.governorFloorPercent > 100) return 1;
+    cfg.audioSource.source = focused ? AudioSource::FocusedApp : AudioSource::AllApps;
     cfg.maxFps = cfg.fps;
     cfg.clientCodecs = {codec == "av1" ? Codec::Av1 : codec == "hevc" ? Codec::Hevc : Codec::H264};
     cfg.muteHostAudio &= audio && cfg.allowElevatedInput;
