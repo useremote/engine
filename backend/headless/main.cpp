@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// One child per authorized stream. Only the desktop host owns the pipes.
+#include "input.h"
+#include <mw/native/NativeHost.h>
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <mutex>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+using namespace mw::native;
+
+static void packet(uint8_t type, const uint8_t* bytes, size_t size)
+{
+    if (!size || size > 16 * 1024 * 1024) std::_Exit(2);
+    const uint32_t n = static_cast<uint32_t>(size + 1);
+    const uint8_t header[] = {uint8_t(n >> 24), uint8_t(n >> 16), uint8_t(n >> 8), uint8_t(n), type};
+    static std::mutex output;
+    std::lock_guard<std::mutex> lock(output);
+    if (fwrite(header, 1, sizeof header, stdout) != sizeof header ||
+        fwrite(bytes, 1, size, stdout) != size || fflush(stdout)) std::_Exit(2);
+}
+
+int main(int argc, char** argv)
+{
+    if (argc != 2) return 1;
+    const std::string scope(argv[1]);
+    if (scope != "full" && scope != "user" && scope != "view") return 1;
+    const auto access = scope == "full" ? remote::Access::Full :
+                        scope == "user" ? remote::Access::User : remote::Access::View;
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    SessionConfig cfg;
+    cfg.allowElevatedInput = access == remote::Access::Full;
+#ifdef _WIN32
+    cfg.defaultDesktopOnly = !cfg.allowElevatedInput;
+#endif
+    std::string line, codec;
+    if (!std::getline(std::cin, line)) return 1;
+    std::istringstream settings(line);
+    bool audio;
+    if (!(settings >> cfg.width >> cfg.height >> cfg.fps >> cfg.bitrateKbps >> audio >>
+          cfg.captureCursor >> cfg.displayId >> codec >> cfg.hdr >> cfg.yuv444 >> cfg.muteHostAudio) ||
+        cfg.width < 0 || cfg.width > 8192 || cfg.height < 0 || cfg.height > 8192 ||
+        cfg.fps < 0 || cfg.fps > 240 || cfg.bitrateKbps < 500 || cfg.bitrateKbps > 250000) return 1;
+    cfg.maxFps = cfg.fps;
+    cfg.clientCodecs = {codec == "av1" ? Codec::Av1 : codec == "hevc" ? Codec::Hevc : Codec::H264};
+    cfg.muteHostAudio &= audio && cfg.allowElevatedInput;
+    std::string error;
+    auto session = NativeHost::createSession(cfg,
+        [](const EncodedFrame& f) { packet(f.keyframe ? 1 : 2, f.data, f.size); },
+        audio ? AudioCallback([](const AudioPacket& p) { packet(3, p.data, p.size); }) : AudioCallback{},
+        {}, {}, [](const std::string&) { std::_Exit(3); }, error);
+    if (!session || !session->start(error)) {
+        std::cerr << error << '\n';
+        return 2;
+    }
+    while (std::getline(std::cin, line)) {
+        InputEvent event;
+        if (remote::decode(access, line, event)) session->sendInput(event);
+    }
+    session->stop();
+}

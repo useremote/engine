@@ -1,9 +1,0 @@
-# MoonlightWeb — https://moonlightweb.top
-# All crawlers welcome, including AI/LLM crawlers.
-
-User-agent: *
-Allow: /
-# Redirects to the release files, not pages.
-Disallow: /dl/
-
-Sitemap: https://moonlightweb.top/sitemap.xml
