@@ -20,6 +20,6 @@ Set REMOTE_ENGINE on the desktop to the absolute path of out/bin/remote-engine.e
 
 ## Process contract
 
-One trusted argument selects full, user or view. The host writes one line containing width, height, fps, kbps, audio, composite cursor, display ID, codec, HDR, 4:4:4 host mute, focused audio, fit box, allow upscale, follow shape, intra refresh and governor floor percent, separated by spaces. Flags are 0 or 1. Subsequent lines are input commands defined in [input.h](backend/headless/input.h). The viewer cannot set the access argument. Only full allows elevated input. EOF ends the session.
+One trusted argument selects full, user or view. The host writes one line containing width, height, fps, kbps, audio, composite cursor, display ID, codec, HDR, 4:4:4 host mute, focused audio, fit box, allow upscale, follow shape, intra refresh, governor floor percent and video pipeline (0, 11 or 12), separated by spaces. Flags are 0 or 1. Subsequent lines are input commands defined in [input.h](backend/headless/input.h). The viewer cannot set the access argument. Only full allows elevated input. EOF ends the session.
 
 Each stdout record starts with a big-endian uint32 payload length, then one byte (1 keyframe, 2 delta or 3 Opus), then encoded data. Diagnostics go to stderr. The lengths include the type byte. The desktop relays the records over its authenticated dashboard connection.
