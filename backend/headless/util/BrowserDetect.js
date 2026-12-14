@@ -2,6 +2,9 @@
  * MoonlightWeb — browser-based Sunshine/GameStream client.
  * Copyright (C) 2026 Bruno Martin <brunoocto@gmail.com>
  *
+ * Android detection from linckosz/moonlight-web, Poyrazkalender (6e95f38d)
+ * and Bruno Martin (80f54091).
+ *
  * This program is free software: you can redistribute it and/or modify it
  * under the terms of the GNU General Public License as published by the Free
  * Software Foundation, either version 3 of the License, or (at your option)
@@ -29,6 +32,12 @@
 export function detectPlatform() {
     const ua = navigator.userAgent || '';
     const low = ua.toLowerCase();
+    const uad = /** @type {any} */ (navigator).userAgentData;
+    const uadAndroid = !!(
+        uad &&
+        typeof uad.platform === 'string' &&
+        /^android$/i.test(uad.platform)
+    );
 
     // --- Tablet detection (must come before mobile) ---
 
@@ -48,8 +57,26 @@ export function detectPlatform() {
         /ipad/i.test(ua) ||
         (!isIphone && /mac/i.test(ua) && 'ontouchend' in document && navigator.maxTouchPoints > 1);
 
-    // Android tablet: "Android" + no "Mobile" in UA
-    const isAndroidTablet = /android/.test(low) && !/mobile/.test(low);
+    // Large Android tablets in Chrome send a Linux desktop UA by default; Client Hints or
+    // coarse-only touch pointer media queries distinguish them from real Linux laptops.
+    const isLinuxDesktopUa = /linux/.test(low) && !/android/.test(low) && !/cros/.test(low);
+    let isCoarseTouchLinuxTablet = false;
+    if (isLinuxDesktopUa && navigator.maxTouchPoints > 1) {
+        try {
+            if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+                isCoarseTouchLinuxTablet =
+                    window.matchMedia('(pointer: coarse)').matches &&
+                    !window.matchMedia('(hover: hover)').matches;
+            }
+        } catch (e) {}
+    }
+
+    // Android tablet: "Android" + no "Mobile" in UA, Client Hints Android non-mobile, or desktop-UA tablet
+    const isAndroidTablet =
+        (/android/.test(low) && !/mobile/.test(low)) ||
+        // A TV box can report Android non-mobile too: it has no touch screen.
+        (uadAndroid && uad.mobile === false && navigator.maxTouchPoints > 0) ||
+        isCoarseTouchLinuxTablet;
 
     // Kindle Fire / Silk tablet
     const isKindle = /kindle|silk/i.test(ua);
@@ -66,7 +93,8 @@ export function detectPlatform() {
 
     // --- Mobile detection ---
 
-    const isAndroidPhone = /android/.test(low) && /mobile/.test(low);
+    const isAndroidPhone =
+        (/android/.test(low) && /mobile/.test(low)) || (uadAndroid && uad.mobile === true);
     const isWindowsPhone = /windows phone|iemobile/i.test(ua);
     const isBlackberry = /blackberry|bb10/i.test(ua);
 
@@ -276,8 +304,26 @@ export const IS_IOS = (() => {
     );
 })();
 
-/** True when the user agent is Android (phone or tablet). */
-export const IS_ANDROID = /android/i.test(navigator.userAgent || '');
+/**
+ * True on Android (phone or tablet): the user agent says so or, for a tablet
+ * whose Chrome sends a desktop agent, the Client Hints platform does.
+ * @param {Navigator} [nav]
+ */
+export function detectAndroid(nav) {
+    const n = nav || (typeof navigator !== 'undefined' ? navigator : null);
+    if (!n) return false;
+    if (/android/i.test(n.userAgent || '')) return true;
+    try {
+        const uad = /** @type {any} */ (n).userAgentData;
+        const platform = uad ? uad.platform : undefined;
+        return typeof platform === 'string' && /^android$/i.test(platform);
+    } catch (e) {
+        return false;
+    }
+}
+
+/** True on Android (see detectAndroid). */
+export const IS_ANDROID = detectAndroid();
 
 /**
  * True on an Apple platform — macOS, iOS or iPadOS. Every one of them runs AWDL
