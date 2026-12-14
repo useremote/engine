@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One child per authorized stream. Only the desktop host owns the pipes.
-#include "input.h"
+#include "session.h"
 #include <mw/native/NativeHost.h>
 #include <cstdio>
 #include <cstdlib>
@@ -67,18 +67,17 @@ int main(int argc, char** argv)
     cfg.maxFps = cfg.fps;
     cfg.clientCodecs = {codec == "av1" ? Codec::Av1 : codec == "hevc" ? Codec::Hevc : Codec::H264};
     cfg.muteHostAudio &= audio && cfg.allowElevatedInput;
-    std::string error;
-    auto session = NativeHost::createSession(cfg,
-        [](const EncodedFrame& f) { packet(f.keyframe ? 1 : 2, f.data, f.size); },
-        audio ? AudioCallback([](const AudioPacket& p) { packet(3, p.data, p.size); }) : AudioCallback{},
-        {}, {}, [](const std::string&) { std::_Exit(3); }, error);
-    if (!session || !session->start(error)) {
-        std::cerr << error << '\n';
-        return 2;
-    }
-    while (std::getline(std::cin, line)) {
-        InputEvent event;
-        if (remote::decode(access, line, event)) session->sendInput(event);
-    }
-    session->stop();
+    auto create = [&](int id, std::string& error, SessionEndedCallback onEnded) {
+        auto requested = cfg;
+        requested.displayId = id;
+        return NativeHost::createSession(requested,
+            [](const EncodedFrame& f) { packet(f.keyframe ? 1 : 2, f.data, f.size); },
+            audio ? AudioCallback([](const AudioPacket& p) { packet(3, p.data, p.size); }) : AudioCallback{},
+            {}, {}, std::move(onEnded), error);
+    };
+    return remote::runSession(access, cfg.displayId, create, std::cin, std::cerr, [](int display) {
+        const uint32_t id = static_cast<uint32_t>(display);
+        const uint8_t bytes[] = {uint8_t(id >> 24), uint8_t(id >> 16), uint8_t(id >> 8), uint8_t(id)};
+        packet(4, bytes, sizeof bytes);
+    }, [](const std::string&) { std::_Exit(3); });
 }
