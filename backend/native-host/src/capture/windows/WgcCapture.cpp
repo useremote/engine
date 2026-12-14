@@ -19,6 +19,7 @@
 
 #include "../../core/Log.h"
 
+#include <combaseapi.h>
 #include <dxgi1_2.h>
 #include <roapi.h>
 #include <windows.foundation.h>
@@ -63,9 +64,22 @@ std::string hresultToString(HRESULT hr)
 /// RoUninitialize on a session teardown would pull the runtime out from under a
 /// second session starting on another thread. The cost of leaving it is one
 /// reference for the life of a process that is already using the runtime.
+///
+/// RoInitialize alone is only the CALLING thread's reference, though: the
+/// capture thread's, which ends at stop(). The multithreaded apartment lives
+/// while some thread is in it, and GraphicsCapture.dll runs a worker of its own
+/// that joins it and leaves with CoUninitialize once the pool is closed. In a
+/// process with no other thread in the MTA (the headless engine), that worker
+/// is the last one out: its CoUninitialize tears the apartment down, frees
+/// every DLL loaded into it, GraphicsCapture.dll included, and returns into
+/// unmapped code. An access violation at stop() or a display switch, whenever
+/// a session had moved to WGC (13/12/2026). CoIncrementMTAUsage holds the
+/// apartment, and so its DLLs, for the life of the process.
 bool ensureWinRt()
 {
     static const bool ok = []() {
+        CO_MTA_USAGE_COOKIE mta = nullptr;
+        if (FAILED(::CoIncrementMTAUsage(&mta))) return false;
         const HRESULT hr = ::RoInitialize(RO_INIT_MULTITHREADED);
         // Already initialised — by Qt, by a shell extension, by anything — is a
         // success for our purposes. Only a hard failure is not.
