@@ -7,6 +7,33 @@
 namespace remote {
 enum class Access { View, User, Full };
 
+// One finger per line: touch <down|move|up|cancel> <id 0..9> <x 0..10000> <y 0..10000> [pressure 0..1024].
+// x and y are the absolute mouse path's units; pressure 0 or absent means unknown.
+// The native host tracks the contacts (TouchTrack) and gates each one like a click.
+inline bool decodeTouch(std::istream& in, mw::native::InputEvent& event)
+{
+    using Phase = mw::native::InputEvent::TouchPhase;
+    std::string phase;
+    int id, x, y, pressure = 0;
+    if (!(in >> phase >> id >> x >> y)) return false;
+    if (!(in >> std::ws).eof() && !(in >> pressure)) return false;
+    if (id < 0 || id >= mw::native::InputEvent::kTouchContacts || x < 0 || x > 10000 || y < 0 || y > 10000 ||
+        pressure < 0 || pressure > 1024) return false;
+    auto& point = event.touches[0];
+    if (phase == "down") point.phase = Phase::Down;
+    else if (phase == "move") point.phase = Phase::Move;
+    else if (phase == "up") point.phase = Phase::Up;
+    else if (phase == "cancel") point.phase = Phase::Cancel;
+    else return false;
+    event.type = mw::native::InputEvent::Type::Touch;
+    event.touchCount = 1;
+    point.id = static_cast<uint8_t>(id);
+    point.x = x / 10000.0f;
+    point.y = y / 10000.0f;
+    point.pressure = pressure / 1024.0f;
+    return true;
+}
+
 // A closed vocabulary. No native event type, shell command or config from the viewer.
 inline bool decode(Access access, const std::string& line, mw::native::InputEvent& event)
 {
@@ -18,6 +45,8 @@ inline bool decode(Access access, const std::string& line, mw::native::InputEven
     if (!(in >> op)) return false;
     if (op == "attention" && access == Access::Full) {
         event.type = Type::SecureAttention;
+    } else if (op == "touch") {
+        if (!decodeTouch(in, event)) return false;
     } else if (!(in >> a)) {
         return false;
     } else if ((op == "down" || op == "up") && a >= 8 && a <= 254) {

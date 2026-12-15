@@ -119,6 +119,38 @@ static bool reports()
     return codecReport(caps) == R"({"codecs":["h264"],"hardware":false,"yuv444":[],"hdr":false})";
 }
 
+// Touch lines reach the session as one-contact Touch events, except under View.
+struct RecordingSession {
+    std::vector<mw::native::InputEvent>& events;
+    int displayId = 0;
+    bool start(std::string&) { return true; }
+    void stop() {}
+    const RecordingSession& info() const { return *this; }
+    void sendInput(const mw::native::InputEvent& event) { events.push_back(event); }
+};
+
+static bool touches(Access access)
+{
+    using Phase = mw::native::InputEvent::TouchPhase;
+    std::vector<mw::native::InputEvent> events;
+    auto create = [&](int, std::string&, std::function<void(const std::string&)>) {
+        return std::make_unique<RecordingSession>(RecordingSession{events});
+    };
+    std::istringstream commands("touch down 0 5000 5000\ntouch down 1 0 10000 300\ntouch move 0 5001 5000\n"
+                                "touch up 1 0 10000\ntouch down 10 0 0\ntouch cancel 0 5001 5000\n");
+    std::ostringstream errors;
+    if (runSession(access, 0, create, commands, errors, [](int) {}, [](const std::string&) {})) return false;
+    if (access == Access::View) return events.empty();
+    const std::vector<std::pair<Phase, int>> expected{
+        {Phase::Down, 0}, {Phase::Down, 1}, {Phase::Move, 0}, {Phase::Up, 1}, {Phase::Cancel, 0}};
+    if (events.size() != expected.size()) return false;
+    for (size_t i = 0; i < events.size(); ++i)
+        if (events[i].type != mw::native::InputEvent::Type::Touch || events[i].touchCount != 1 ||
+            events[i].touches[0].phase != expected[i].first || events[i].touches[0].id != expected[i].second)
+            return false;
+    return true;
+}
+
 int main()
 {
     mw::native::InputEvent e;
@@ -136,4 +168,22 @@ int main()
         if (!switches(access)) return 6;
     if (!unrecoverable()) return 7;
     if (!reports()) return 8;
+    for (const auto line : {"touch down 0 0 0", "touch move 9 10000 10000 1024", "touch up 3 5000 5000",
+                            "touch cancel 1 1 1 0", "touch down 0 0 0 "})
+        if (decode(Access::View, line, e) || !decode(Access::User, line, e) || !decode(Access::Full, line, e)) return 9;
+    if (!decode(Access::User, "touch move 2 2500 7500 512", e) || e.type != mw::native::InputEvent::Type::Touch ||
+        e.touchCount != 1 || e.touches[0].phase != mw::native::InputEvent::TouchPhase::Move || e.touches[0].id != 2 ||
+        e.touches[0].x != 0.25f || e.touches[0].y != 0.75f || e.touches[0].pressure != 0.5f) return 10;
+    if (!decode(Access::Full, "touch down 4 10000 0", e) || e.touches[0].x != 1.0f || e.touches[0].pressure != 0.0f)
+        return 11;
+    for (const auto line : {"touch", "touch down", "touch down 0", "touch down 0 0", "touch hover 0 0 0",
+                            "touch Down 0 0 0", "touch down 10 0 0", "touch down -1 0 0", "touch down 0 10001 0",
+                            "touch down 0 0 -1", "touch down 0 0 0 1025", "touch down 0 0 0 -1",
+                            "touch down 0 0 0 1 2", "touch down 0 0.5 0", "touch down 0 0 0 x",
+                            "touch down 0 0 0 0.5", "touch down 0 0 0\nattention", "touch 0 down 0 0",
+                            "touchdown 0 0 0"})
+        if (decode(Access::Full, line, e)) return 12;
+    if (decode(Access::Full, "touch down 0 0 0" + std::string(49, ' '), e)) return 13;
+    for (auto access : {Access::View, Access::User, Access::Full})
+        if (!touches(access)) return 14;
 }
