@@ -102,6 +102,7 @@ struct FrameStamps
     int64_t capturedUs = 0;
     int64_t submittedUs = 0;
     int64_t convertedUs = 0;
+    bool fresh = false;
 };
 
 FrameStamps resendStamps(int64_t nowUs)
@@ -1225,7 +1226,10 @@ private:
             resetBurst();
         };
         auto emitPicture = [&](const FrameStamps& stamps) -> bool {
-            if (!m_Cadence.admit(stamps.convertedUs)) return true;
+            if (!m_Cadence.admit(stamps.convertedUs)) {
+                m_StreamStats.cadenceSkipped();
+                return true;
+            }
             if (!emit(frameNumber, stamps, error)) return false;
             noteReal();
             if (effective.noteFrame(steadyNowUs())) {
@@ -1337,6 +1341,8 @@ private:
             const int64_t acquireStartUs = steadyNowUs();
             const capture::AcquireStatus status =
                 modeChanged ? capture::AcquireStatus::Lost : m_Capture->acquire(timeoutMs, fresh);
+            if (status == capture::AcquireStatus::Timeout) m_StreamStats.timeout();
+            if (status == capture::AcquireStatus::Ok) m_StreamStats.acquired(false, fresh.accumulated);
             if (m_Config.tuning.clickTrace && !modeChanged)
                 traceCapture(status, fresh, acquireStartUs, steadyNowUs());
 
@@ -1430,7 +1436,7 @@ private:
             // No conversion: the compositor's buffer goes to the encoder as
             // it is, so "converted" is "submitted".
             if (!emitPicture(
-                    FrameStamps{fresh.presentUs, fresh.capturedUs, submittedUs, submittedUs}))
+                    FrameStamps{fresh.presentUs, fresh.capturedUs, submittedUs, submittedUs, true}))
                 return;
         }
     }
@@ -1443,7 +1449,11 @@ private:
         if (selfDrawn()) paintCursor();
         const bool forceKeyframe = m_ForceKeyframe.exchange(false);
         encode::EncoderOutput encoded;
-        if (!m_Encoder->encode(m_Held.pixels, forceKeyframe, stamps.presentUs, encoded, error)) {
+        const int64_t encodeStartUs = steadyNowUs();
+        const bool ok = m_Encoder->encode(m_Held.pixels, forceKeyframe, stamps.presentUs, encoded, error);
+        m_StreamStats.encoded(ok && encoded.data && encoded.size, encodeStartUs, steadyNowUs(),
+                              stamps.fresh ? stamps.capturedUs : 0);
+        if (!ok) {
             finish("encode failed: " + error);
             return false;
         }

@@ -154,6 +154,7 @@ struct FrameStamps
     /// its wait for the conversion's read, right before the frame was given
     /// back (0 for a picture with no capture to give back).
     int64_t heldUs = 0;
+    bool fresh = false;
 };
 
 /// A re-send has no present of its own. Reporting "now" for everything keeps
@@ -1629,7 +1630,7 @@ private:
         }
         if (m_Pipeline) m_Pipeline->close();
         if (kind == VideoPipeline::D3d12)
-            m_Pipeline = std::make_unique<D3d12VideoPipeline>(m_Config.tuning, encoder12);
+            m_Pipeline = std::make_unique<D3d12VideoPipeline>(m_Config.tuning, encoder12, m_StreamStats);
         else
             m_Pipeline = std::make_unique<D3d11VideoPipeline>();
         return m_Pipeline->open(m_Target.crossGpuCopy, m_Target.encodeAdapterHandle,
@@ -2726,6 +2727,9 @@ private:
             return (guarded && m_DecodeCredit.missing(steadyNowUs())) || (linkHold && linkBusy());
         };
         auto withheld = [&](const FrameStamps& stamps) -> bool {
+            // An admitted replacement supersedes the previous hold, whether
+            // it goes straight out or takes the held picture's place.
+            if (creditHeld) m_StreamStats.skipped();
             if (guarded && m_DecodeCredit.missing(steadyNowUs())) {
                 m_CreditSkips++;
                 heldForLink = false;
@@ -2767,7 +2771,10 @@ private:
             } else {
                 grid = gateNow->admit(stamps.convertedUs);
             }
-            if (!present) return grid;
+            if (!present) {
+                if (!grid) m_StreamStats.cadenceSkipped();
+                return grid;
+            }
             InputAdmit::Verdict verdict =
                 grid ? InputAdmit::Verdict::Grid : InputAdmit::Verdict::Skip;
             // Not under a ceiling — every refresh already goes — nor under the
@@ -2804,6 +2811,7 @@ private:
                 m_ClickTrace.admit(verdict == InputAdmit::Verdict::Window ? "window" : "grid",
                                    stamps.convertedUs, stamps.presentUs, locked ? 1 : 0, latticeUs);
             }
+            if (verdict == InputAdmit::Verdict::Skip) m_StreamStats.cadenceSkipped();
             return verdict != InputAdmit::Verdict::Skip;
         };
         // @p gated: the gate already said yes to this picture, before its
@@ -3118,8 +3126,12 @@ private:
             if (aimedNow && status != capture::AcquireStatus::Ok) m_DeadlineNothingNew++;
             if (status == capture::AcquireStatus::PointerOnly)
                 m_PointerWakes++;
-            else if (status == capture::AcquireStatus::Timeout)
+            else if (status == capture::AcquireStatus::Timeout) {
                 m_TimeoutWakes++;
+                m_StreamStats.timeout();
+            } else if (status == capture::AcquireStatus::Ok) {
+                m_StreamStats.acquired(frame.retaken, frame.accumulated);
+            }
             countPresents(status == capture::AcquireStatus::Ok && !frame.retaken);
             if (m_RetakePending) noteRetake(status, frame);
 
@@ -3373,6 +3385,7 @@ private:
                                 m_Target.encoder == EncoderApi::Software;
             if (!m_Pipeline->convert(*m_Capture, frame.texture, pointerToDraw(), cursorDraw(),
                                      retain, error)) {
+                m_StreamStats.skipped();
                 m_Pipeline->beforeCaptureRelease();
                 m_Capture->release();
                 finish("colour conversion failed: " + error);
@@ -3409,7 +3422,8 @@ private:
                                      submittedUs,
                                      steadyNowUs(),
                                      false,
-                                     heldUs};
+                                     heldUs,
+                                     !retaken};
             // A retaken picture goes as a pointer-only one does: now, through
             // the gate as a picture without a present of its own.
             if (retaken) {
@@ -3472,6 +3486,7 @@ private:
             d.stamps = stamps;
             d.linkKbps = linkKbps;
             if (!pictureMayEncode(pictureGen)) {
+                m_StreamStats.skipped();
                 d.skipped = true;
                 std::lock_guard<std::mutex> lock(m_DeliveredMutex);
                 m_Delivered.push_back(std::move(d));
@@ -3480,8 +3495,12 @@ private:
             invalidateLost();
             const bool forceKeyframe = m_ForceKeyframe.exchange(false);
             encode::EncoderOutput encoded;
+            const int64_t encodeStartUs = steadyNowUs();
             d.result = encodePicture(forceKeyframe, frameNumber, encoded, d.error);
             d.encodedUs = steadyNowUs();
+            m_StreamStats.encoded(d.result == WindowsVideoPipeline::EncodeResult::Ok &&
+                                      encoded.data && encoded.size,
+                                  encodeStartUs, d.encodedUs, stamps.fresh ? stamps.capturedUs : 0);
             if (d.result == WindowsVideoPipeline::EncodeResult::Ok) {
                 noteFirstKeyframe(encoded);
                 d.bytes = encoded.size;
@@ -3645,7 +3664,10 @@ private:
         // A TV on plain HTTP: nothing is encoded while the desktop gate holds
         // the converter's picture back (pictureMayEncode).
         const uint64_t pictureGen = m_ConvertedGen;
-        if (!pictureMayEncode(pictureGen)) return true;
+        if (!pictureMayEncode(pictureGen)) {
+            m_StreamStats.skipped();
+            return true;
+        }
 
         invalidateLost();
 
@@ -3654,6 +3676,9 @@ private:
         const int64_t encodeStartUs = steadyNowUs();
         const WindowsVideoPipeline::EncodeResult result =
             m_Pipeline->encode(forceKeyframe, frameNumber, encoded, error);
+        m_StreamStats.encoded(result == WindowsVideoPipeline::EncodeResult::Ok &&
+                                  encoded.data && encoded.size,
+                              encodeStartUs, steadyNowUs(), stamps.fresh ? stamps.capturedUs : 0);
         if (result == WindowsVideoPipeline::EncodeResult::Lost) {
             // D3D12 only, never D3D11: nothing goes out for this picture.
             pipelineLost(error);

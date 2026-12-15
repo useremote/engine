@@ -86,5 +86,7 @@ int main(int argc, char** argv)
         const uint32_t id = static_cast<uint32_t>(display);
         const uint8_t bytes[] = {uint8_t(id >> 24), uint8_t(id >> 16), uint8_t(id >> 8), uint8_t(id)};
         packet(4, bytes, sizeof bytes);
-    }, [](const std::string&) { std::_Exit(3); });
+    }, [](const std::string&) { std::_Exit(3); }, [](const std::string& json) {
+        packet(5, reinterpret_cast<const uint8_t*>(json.data()), json.size());
+    });
 }

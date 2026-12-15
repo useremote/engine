@@ -124,6 +124,7 @@ struct FrameStamps
     /// The held picture encoded again (idle floor, refinement, a keyframe on
     /// request), not a new one: what it costs says nothing about keeping up.
     bool resend = false;
+    bool fresh = false;
 };
 
 FrameStamps resendStamps(int64_t nowUs)
@@ -2564,7 +2565,10 @@ private:
             resetBurst();
         };
         auto emitPicture = [&](const FrameStamps& stamps) -> bool {
-            if (!m_Cadence.admit(stamps.convertedUs)) return true;
+            if (!m_Cadence.admit(stamps.convertedUs)) {
+                m_StreamStats.cadenceSkipped();
+                return true;
+            }
             if (!emit(frameNumber, stamps, error)) return false;
             noteReal();
             if (effective.noteFrame(steadyNowUs())) {
@@ -2780,6 +2784,14 @@ private:
             const bool lostByCheck = portalModeChanged || turned;
             const capture::AcquireStatus status =
                 lostByCheck ? capture::AcquireStatus::Lost : m_Capture->acquire(timeoutMs, fresh);
+            if (status == capture::AcquireStatus::Timeout) m_StreamStats.timeout();
+            if (status == capture::AcquireStatus::Ok) {
+                int accumulated = -1;
+#if defined(MW_NATIVE_LINUX_PORTAL)
+                if (m_PortalCapture) accumulated = fresh.accumulated;
+#endif
+                m_StreamStats.acquired(false, accumulated);
+            }
             if (m_Config.tuning.clickTrace && !lostByCheck)
                 traceCapture(status, fresh, acquireStartUs, steadyNowUs());
 
@@ -2967,6 +2979,7 @@ private:
             const bool composite = drawsPointer();
             m_CursorDirty.store(false);
             if (!convertPicture(frame, composite ? m_Capture->cursor() : kNoCursor, error)) {
+                m_StreamStats.skipped();
                 if (leaveDmabuf(error)) {
                     haveFrame = false;
                     reopenPortal = true;
@@ -2978,8 +2991,8 @@ private:
             followRouteChange();
             // Not released: the buffer stays held for the pointer-only path,
             // and acquire() closes it when the next one replaces it.
-            if (!emitPicture(
-                    FrameStamps{frame.presentUs, frame.capturedUs, submittedUs, steadyNowUs()}))
+            if (!emitPicture(FrameStamps{frame.presentUs, frame.capturedUs, submittedUs,
+                                         steadyNowUs(), false, true}))
                 return;
         }
     }
@@ -3002,7 +3015,11 @@ private:
         }
         const bool forceKeyframe = m_ForceKeyframe.exchange(false);
         encode::EncoderOutput encoded;
-        if (!m_Pipeline->encode(forceKeyframe, frameNumber, encoded, error)) {
+        const int64_t encodeStartUs = steadyNowUs();
+        const bool ok = m_Pipeline->encode(forceKeyframe, frameNumber, encoded, error);
+        m_StreamStats.encoded(ok && encoded.data && encoded.size, encodeStartUs, steadyNowUs(),
+                              stamps.fresh ? stamps.capturedUs : 0);
+        if (!ok) {
             // The Vulkan Video chain gave up on this picture: VA-API takes
             // over, and the loop sends the held picture through it first (it
             // has converted nothing yet). Nothing went out under this number.

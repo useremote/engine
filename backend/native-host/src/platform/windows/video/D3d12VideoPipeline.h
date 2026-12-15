@@ -18,6 +18,7 @@
 #pragma once
 
 #include "WindowsVideoPipeline.h"
+#include "mw/native/StreamStats.h"
 
 #include "../../../convert/windows/d3d12/ColorConvert12.h"
 #include "../../../core/D3d12Fault.h"
@@ -73,7 +74,8 @@ public:
     /// handshake, GPU timing); the defaults are the engine's own. @p encoder12:
     /// the encoder the chain ends in (VideoPipelineChoice), which decides what
     /// open() asks of the device.
-    D3d12VideoPipeline(const EncoderTuning& tuning, EncoderTuning::Encoder12 encoder12);
+    D3d12VideoPipeline(const EncoderTuning& tuning, EncoderTuning::Encoder12 encoder12,
+                       StreamStats& stats);
     ~D3d12VideoPipeline() override;
 
     const char* kind() const override { return "d3d12"; }
@@ -233,6 +235,7 @@ private:
     void encodeLoop();
 
     EncoderTuning m_Tuning;
+    StreamStats& m_Stats;
     EncoderTuning::Encoder12 m_Encoder12 = EncoderTuning::Encoder12::VideoEncode;
     std::shared_ptr<d3d12::D3d12Device> m_Device;
     d3d12::Queue m_Queue;

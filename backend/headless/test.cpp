@@ -12,6 +12,8 @@ struct FakeSession {
     std::vector<int>& trace;
     std::function<void(const std::string&)> onEnded;
     bool broken = false;
+    std::unique_ptr<mw::native::StreamStats> stats = std::make_unique<mw::native::StreamStats>();
+    mw::native::StreamStats& streamStats() { return *stats; }
 
     bool start(std::string&) {
         trace.push_back(100 + displayId);
@@ -45,7 +47,7 @@ static bool switches(Access access)
     selected.clear();
     ended.clear();
     if (runSession(access, -1, create, commands, errors, [](int id) { selected.push_back(id); },
-                   [](const std::string& reason) { ended.push_back(reason); }))
+                   [](const std::string& reason) { ended.push_back(reason); }, [](const std::string&) {}))
         return false;
     if (selected != std::vector<int>{1, 1, 1, 0, 0, 1}) return false;
     // Only the live session's own ends, never the ones of a deliberate stop.
@@ -77,7 +79,7 @@ static bool unrecoverable()
     selected.clear();
     ended = 0;
     if (runSession(Access::Full, 0, create, commands, errors, [](int id) { selected.push_back(id); },
-                   [](const std::string&) { ++ended; }) != 2)
+                   [](const std::string&) { ++ended; }, [](const std::string&) {}) != 2)
         return false;
     return selected == std::vector<int>{0} && !ended && trace == std::vector<int>{0, 100, 3, 200, 103, 0, 100};
 }
@@ -123,6 +125,8 @@ static bool reports()
 struct RecordingSession {
     std::vector<mw::native::InputEvent>& events;
     int displayId = 0;
+    std::unique_ptr<mw::native::StreamStats> stats = std::make_unique<mw::native::StreamStats>();
+    mw::native::StreamStats& streamStats() { return *stats; }
     bool start(std::string&) { return true; }
     void stop() {}
     const RecordingSession& info() const { return *this; }
@@ -139,7 +143,8 @@ static bool touches(Access access)
     std::istringstream commands("touch down 0 5000 5000\ntouch down 1 0 10000 300\ntouch move 0 5001 5000\n"
                                 "touch up 1 0 10000\ntouch down 10 0 0\ntouch cancel 0 5001 5000\n");
     std::ostringstream errors;
-    if (runSession(access, 0, create, commands, errors, [](int) {}, [](const std::string&) {})) return false;
+    if (runSession(access, 0, create, commands, errors, [](int) {}, [](const std::string&) {},
+                   [](const std::string&) {})) return false;
     if (access == Access::View) return events.empty();
     const std::vector<std::pair<Phase, int>> expected{
         {Phase::Down, 0}, {Phase::Down, 1}, {Phase::Move, 0}, {Phase::Up, 1}, {Phase::Cancel, 0}};

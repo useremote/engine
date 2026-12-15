@@ -116,8 +116,9 @@ int64_t qpcToSteadyUs(int64_t qpc)
 } // namespace
 
 D3d12VideoPipeline::D3d12VideoPipeline(const EncoderTuning& tuning,
-                                       EncoderTuning::Encoder12 encoder12)
+                                       EncoderTuning::Encoder12 encoder12, StreamStats& stats)
     : m_Tuning(tuning)
+    , m_Stats(stats)
     , m_Encoder12(encoder12)
     , m_Fault(faultFromEnvironment())
 {}
@@ -861,6 +862,7 @@ int D3d12VideoPipeline::reserveOutput()
         m_Waiting = nullptr;
         m_WaitingOutput = -1;
         ++m_Dropped;
+        m_Stats.queueChanged(false, true);
     }
     if (m_EncodingOutput >= 0) return 1 - m_EncodingOutput;
     if (m_WaitingOutput >= 0) return 1 - m_WaitingOutput;
@@ -894,6 +896,7 @@ void D3d12VideoPipeline::encodeLater(EncodeJob job)
     {
         std::lock_guard<std::mutex> lock(m_JobLock);
         // A picture still waiting is older than this one: the newest wins.
+        m_Stats.queueChanged(true, m_WaitingOutput >= 0);
         if (m_WaitingOutput >= 0) ++m_Dropped;
         m_Waiting = std::move(job);
         m_WaitingOutput = m_Latest;
@@ -939,7 +942,11 @@ void D3d12VideoPipeline::stopEncodeThread()
         std::lock_guard<std::mutex> lock(m_JobLock);
         m_StopEncoding = true;
         // A picture not started goes with the thread; the one encoding goes out.
-        if (m_WaitingOutput >= 0) ++m_Dropped;
+        if (m_WaitingOutput >= 0) {
+            ++m_Dropped;
+            m_Stats.queueChanged(false);
+            m_Stats.skipped();
+        }
         m_Waiting = nullptr;
         m_WaitingOutput = -1;
     }
@@ -971,6 +978,7 @@ void D3d12VideoPipeline::encodeLoop()
             m_Waiting = nullptr;
             output = m_WaitingOutput;
             m_WaitingOutput = -1;
+            m_Stats.queueChanged(false);
             m_EncodingOutput = output;
             // The job reads the conversion's timing, or frees it.
             picture = m_Outputs[output];

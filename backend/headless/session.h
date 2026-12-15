@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "input.h"
+#include "stats.h"
 #include <atomic>
 #include <charconv>
 #include <functional>
@@ -27,7 +28,8 @@ inline std::optional<int> displayCommand(const std::string& line)
 // onEnded as its end callback. ended() hears only the live session's own end.
 template<class Create>
 int runSession(Access access, int initial, Create create, std::istream& commands, std::ostream& errors,
-               void (*selected)(int), void (*ended)(const std::string&))
+               void (*selected)(int), void (*ended)(const std::string&),
+               void (*report)(const std::string&))
 {
     using Stopping = std::shared_ptr<std::atomic<bool>>;
     std::string error, line;
@@ -51,6 +53,10 @@ int runSession(Access access, int initial, Create create, std::istream& commands
     }
     selected(session->info().displayId);
     while (std::getline(commands, line)) {
+        if (line == "stats") {
+            report(statsReport(session->info().displayId, session->streamStats().take()));
+            continue;
+        }
         if (const auto id = displayCommand(line)) {
             const int previous = session->info().displayId;
             if (*id == previous) { selected(previous); continue; }
@@ -87,7 +93,10 @@ int runSession(Access access, int initial, Create create, std::istream& commands
             continue;
         }
         mw::native::InputEvent event;
-        if (decode(access, line, event)) session->sendInput(event);
+        if (decode(access, line, event)) {
+            session->streamStats().input();
+            session->sendInput(event);
+        }
     }
     stopping->store(true);
     session->stop();

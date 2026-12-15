@@ -22,6 +22,7 @@ add_library(mw-native-host STATIC
     # The per-stage latency histograms every native figure is read through.
     # Pure arithmetic, no platform, so it is testable — and tested — anywhere.
     src/core/StageStats.cpp
+    src/core/StreamStats.cpp
     # Platform-neutral on purpose, and compiled everywhere for that reason: the
     # DualShock 4 report is pure arithmetic, and it is the part of the profile
     # that can be wrong in an interesting way (an inverted axis, a D-pad

@@ -25,6 +25,7 @@
 #include "LinkFeedback.h"
 #include "MouseKeys.h"
 #include "SessionConfig.h"
+#include "StreamStats.h"
 
 #include <functional>
 #include <memory>
@@ -251,8 +252,11 @@ protected:
     // constructor, which subclasses need. Protected rather than public: a bare
     // Session is not a thing anyone should be able to make.
     Session() = default;
+    StreamStats m_StreamStats;
 
 public:
+    StreamStats& streamStats() { return m_StreamStats; }
+
     /// Begin capturing and encoding. Callbacks start firing before this
     /// returns is NOT guaranteed — the first frame arrives when the display
     /// next presents, which on a still screen can be a while.
