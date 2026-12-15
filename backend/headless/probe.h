@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <mw/native/Capabilities.h>
+#include "gpu_choice.h"
 #include <algorithm>
 #include <string>
 #include <vector>
 
 namespace remote {
 // What a session on this machine can encode, as one JSON line for the host app:
-// {"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true}
+// {"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true,"gpus":[...]}
+// "gpus" lists the GPUs that encode, for the owner's encoder GPU choice (see gpu_choice.h).
 // Read from NativeHost::probe(), which asks the encoder APIs and captures nothing.
 // Codecs are in the engine's preference order. A codec is listed only when the
 // GPU the Selector would encode on for every display can produce it, so a display
@@ -63,6 +65,7 @@ inline std::string codecReport(const mw::native::Capabilities& caps)
         return out + "]";
     };
     return "{\"codecs\":" + list(codecs) + ",\"hardware\":" + (hardware && !codecs.empty() ? "true" : "false") +
-           ",\"yuv444\":" + list(yuv444) + ",\"hdr\":" + (hdr ? "true" : "false") + "}";
+           ",\"yuv444\":" + list(yuv444) + ",\"hdr\":" + (hdr ? "true" : "false") +
+           ",\"gpus\":" + (caps.available ? gpuReport(caps, codecName) : std::string("[]")) + "}";
 }
 } // namespace remote

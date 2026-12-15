@@ -70,7 +70,14 @@ int main(int argc, char** argv)
     if (cfg.encodeGpuId < -1 || cfg.encodeGpuId > 63 || t.nvencPreset < 0 || t.nvencPreset > 7 ||
         t.vplTargetUsage < 0 || t.vplTargetUsage > 7 || t.vbvFrames < 0 || t.vbvFrames > 16 ||
         t.dpbFrames < 0 || t.dpbFrames > 16 || t.vplWinBrcFrames < 0 || t.vplWinBrcFrames > 600 ||
-        t.nvencMinQp < -1 || t.nvencMinQp > 255 || !(settings >> std::ws).eof()) return 1;
+        t.nvencMinQp < -1 || t.nvencMinQp > 255) return 1;
+    // Two optional fields: the encoder GPU the owner chose, see gpu_choice.h.
+    if (!(settings >> std::ws).eof()) {
+        std::string gpuHex;
+        if (!(settings >> gpuHex >> cfg.encodeGpuNumber) || !remote::decodeGpuName(gpuHex, cfg.encodeGpuName) ||
+            cfg.encodeGpuNumber < 1 || cfg.encodeGpuNumber > 16) return 1;
+    }
+    if (!(settings >> std::ws).eof()) return 1;
     cfg.maxFps = cfg.fps;
     cfg.clientCodecs = {codec == "av1" ? Codec::Av1 : codec == "hevc" ? Codec::Hevc : Codec::H264};
     cfg.muteHostAudio &= audio && cfg.allowElevatedInput;

@@ -90,7 +90,7 @@ static bool reports()
 {
     using namespace mw::native;
     Capabilities caps;
-    if (codecReport(caps) != R"({"codecs":[],"hardware":false,"yuv444":[],"hdr":false})") return false;
+    if (codecReport(caps) != R"({"codecs":[],"hardware":false,"yuv444":[],"hdr":false,"gpus":[]})") return false;
     caps.available = true;
     GpuInfo nvidia, igpu;
     nvidia.id = 0;
@@ -106,19 +106,19 @@ static bool reports()
     a.gpuId = 0;
     b.gpuId = 1;
     caps.displays = {a};
-    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true})")
+    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true,"gpus":[]})")
         return false;
     caps.displays = {a, b};
-    if (codecReport(caps) != R"({"codecs":["hevc","h264"],"hardware":true,"yuv444":[],"hdr":false})") return false;
+    if (codecReport(caps) != R"({"codecs":["hevc","h264"],"hardware":true,"yuv444":[],"hdr":false,"gpus":[]})") return false;
     caps.gpus[1].codecs.clear(); // the iGPU encodes nothing: its display is encoded on the NVIDIA card
-    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true})")
+    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true,"gpus":[]})")
         return false;
     caps.gpus[0].codecs.clear();
     FallbackEncoder cpu;
     cpu.api = EncoderApi::Software;
     cpu.codecs = {Codec::H264};
     caps.fallbacks = {cpu};
-    return codecReport(caps) == R"({"codecs":["h264"],"hardware":false,"yuv444":[],"hdr":false})";
+    return codecReport(caps) == R"({"codecs":["h264"],"hardware":false,"yuv444":[],"hdr":false,"gpus":[]})";
 }
 
 // Touch lines reach the session as one-contact Touch events, except under View.
