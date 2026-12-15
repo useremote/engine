@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One child per authorized stream. Only the desktop host owns the pipes.
 #include "session.h"
+#include "probe.h"
 #include <mw/native/NativeHost.h>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +29,12 @@ int main(int argc, char** argv)
 {
     if (argc != 2) return 1;
     const std::string scope(argv[1]);
+    // "probe" reports what this machine encodes and exits: no capture, no session.
+    if (scope == "probe") {
+        const auto caps = NativeHost::probe();
+        std::cout << remote::codecReport(caps) << std::endl;
+        return caps.available ? 0 : 2;
+    }
     if (scope != "full" && scope != "user" && scope != "view") return 1;
     const auto access = scope == "full" ? remote::Access::Full :
                         scope == "user" ? remote::Access::User : remote::Access::View;

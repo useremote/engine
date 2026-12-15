@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "session.h"
+#include "probe.h"
 #include <functional>
 #include <memory>
 #include <vector>
@@ -81,6 +82,43 @@ static bool unrecoverable()
     return selected == std::vector<int>{0} && !ended && trace == std::vector<int>{0, 100, 3, 200, 103, 0, 100};
 }
 
+// The codec report follows the Selector: each display's own GPU when it
+// encodes, else the first that does; a codec only when all of them have it.
+static bool reports()
+{
+    using namespace mw::native;
+    Capabilities caps;
+    if (codecReport(caps) != R"({"codecs":[],"hardware":false,"yuv444":[],"hdr":false})") return false;
+    caps.available = true;
+    GpuInfo nvidia, igpu;
+    nvidia.id = 0;
+    nvidia.encoders = {EncoderApi::Nvenc};
+    nvidia.codecs = {Codec::Av1, Codec::Hevc, Codec::H264};
+    nvidia.codecs444 = {Codec::Hevc, Codec::H264};
+    nvidia.supports10Bit = true;
+    igpu.id = 1;
+    igpu.encoders = {EncoderApi::Vpl};
+    igpu.codecs = {Codec::Hevc, Codec::H264};
+    caps.gpus = {nvidia, igpu};
+    DisplayInfo a, b;
+    a.gpuId = 0;
+    b.gpuId = 1;
+    caps.displays = {a};
+    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true})")
+        return false;
+    caps.displays = {a, b};
+    if (codecReport(caps) != R"({"codecs":["hevc","h264"],"hardware":true,"yuv444":[],"hdr":false})") return false;
+    caps.gpus[1].codecs.clear(); // the iGPU encodes nothing: its display is encoded on the NVIDIA card
+    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true})")
+        return false;
+    caps.gpus[0].codecs.clear();
+    FallbackEncoder cpu;
+    cpu.api = EncoderApi::Software;
+    cpu.codecs = {Codec::H264};
+    caps.fallbacks = {cpu};
+    return codecReport(caps) == R"({"codecs":["h264"],"hardware":false,"yuv444":[],"hdr":false})";
+}
+
 int main()
 {
     mw::native::InputEvent e;
@@ -97,4 +135,5 @@ int main()
     for (auto access : {Access::View, Access::User, Access::Full})
         if (!switches(access)) return 6;
     if (!unrecoverable()) return 7;
+    if (!reports()) return 8;
 }
