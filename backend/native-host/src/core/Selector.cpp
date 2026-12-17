@@ -122,7 +122,8 @@ bool select(const Capabilities& caps, const SessionConfig& config, Selection& ou
 
     out.display = findDisplay(caps, config.displayId);
     if (!out.display) {
-        error = "display " + std::to_string(config.displayId) + " does not exist";
+        error = "That display is not connected, or its screen is asleep. "
+                "Wake or reconnect it, then start the stream again.";
         return false;
     }
 

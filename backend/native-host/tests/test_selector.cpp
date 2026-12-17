@@ -83,6 +83,10 @@ void run_selector_tests()
         CHECK_EQ(sel.gpu->id, 0); // the iGPU that drives this panel
         CHECK_EQ(sel.encoder, EncoderApi::Vpl);
         CHECK(!sel.crossGpuCopy);
+
+        cfg.displayId = 42;
+        CHECK(!select(caps, cfg, sel, err));
+        CHECK(err.find("Wake or reconnect it") != std::string::npos);
     }
 
     // ── The other display gets its own GPU, and the better codec with it ─────
