@@ -377,6 +377,15 @@ public:
     /// encoder's per-frame budget follows. Safe from any thread.
     virtual void setClientFpsCap(int fps) = 0;
 
+    /// The picture size to encode, as a share of the size the session was built
+    /// at, 25 to 100. The viewer lowers it under sustained congestion or while
+    /// its tab is in the background and puts it back afterwards, with no
+    /// session restart: the converter and the encoder are rebuilt between two
+    /// frames (a keyframe follows), the way the CPU load cap does. The smaller
+    /// of this and the load cap's rung wins. Safe from any thread. A session
+    /// that cannot resize ignores it.
+    virtual void setClientScale(int /*percent*/) {}
+
     /// How many frames wait at the client's decoder input, said the moment a
     /// second one does and again when it is back to one (a `decodequeue`
     /// message, frontend DecodeQueueSignal.js). Read only under the bench's

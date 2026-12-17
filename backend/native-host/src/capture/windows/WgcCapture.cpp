@@ -16,6 +16,7 @@
  */
 
 #include "WgcCapture.h"
+#include <dxgi1_6.h>
 
 #include "../../core/Log.h"
 
@@ -381,7 +382,11 @@ bool WgcCapture::start(std::string& error)
     }
     m_Width = size.Width;
     m_Height = size.Height;
-    m_Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    ComPtr<IDXGIOutput6> colorOutput;
+    DXGI_OUTPUT_DESC1 colorDesc{};
+    const bool hdr = SUCCEEDED(output.As(&colorOutput)) && SUCCEEDED(colorOutput->GetDesc1(&colorDesc)) &&
+                     colorDesc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    m_Format = hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM;
 
     // ── The frame pool ──────────────────────────────────────────────────────
     //
@@ -399,9 +404,16 @@ bool WgcCapture::start(std::string& error)
         error = "the frame-pool factory is unavailable";
         return false;
     }
-    hr = poolStatics->CreateFreeThreaded(d->rtDevice.Get(),
-                                         WGD::DirectXPixelFormat_B8G8R8A8UIntNormalized, 2, size,
-                                         d->pool.ReleaseAndGetAddressOf());
+    const auto openPool = [&](WGD::DirectXPixelFormat format) {
+        return poolStatics->CreateFreeThreaded(d->rtDevice.Get(), format, 2, size,
+                                               d->pool.ReleaseAndGetAddressOf());
+    };
+    hr = openPool(hdr ? WGD::DirectXPixelFormat_R16G16B16A16Float
+                      : WGD::DirectXPixelFormat_B8G8R8A8UIntNormalized);
+    if (hdr && (FAILED(hr) || !d->pool)) {
+        m_Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        hr = openPool(WGD::DirectXPixelFormat_B8G8R8A8UIntNormalized);
+    }
     if (FAILED(hr) || !d->pool) {
         error = "could not create the capture frame pool (" + hresultToString(hr) + ")";
         return false;

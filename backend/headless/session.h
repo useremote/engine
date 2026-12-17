@@ -22,6 +22,57 @@ inline std::optional<int> displayCommand(const std::string& line)
     return id;
 }
 
+// "adapt <kbps> <fps> <scale>": the viewer's runtime quality controls, which change a
+// running stream without restarting it. The bitrate is the encoder's ceiling, the
+// frame rate a cap (0 lifts it) and the scale the picture's size as a percent of the
+// size the stream started at. None of them can go above what the stream started with:
+// the settings line stays the limit, so a viewer can only ask for less. The host app
+// checks the same ranges before it writes the line.
+struct Adapt {
+    int kbps = 0;
+    int fps = 0;
+    int scale = 100;
+    bool operator==(const Adapt& o) const { return kbps == o.kbps && fps == o.fps && scale == o.scale; }
+};
+
+inline std::optional<Adapt> adaptCommand(const std::string& line, int maxKbps, int maxFps)
+{
+    if (line.size() > 40 || line.compare(0, 6, "adapt ") != 0 || maxKbps < 500) return {};
+    int values[3];
+    const char* at = line.data() + 6;
+    const char* const end = line.data() + line.size();
+    for (int i = 0; i < 3; ++i) {
+        if (at == end || *at < '0' || *at > '9') return {};
+        const auto parsed = std::from_chars(at, end, values[i]);
+        if (parsed.ec != std::errc{}) return {};
+        at = parsed.ptr;
+        if (i < 2) {
+            if (at == end || *at != ' ') return {};
+            ++at;
+        }
+    }
+    if (at != end) return {};
+    Adapt out{values[0], values[1], values[2]};
+    if (out.kbps < 500 || out.kbps > 250000 || out.fps > 240 || (out.fps != 0 && out.fps < 5) ||
+        out.scale < 25 || out.scale > 100) return {};
+    if (out.kbps > maxKbps) out.kbps = maxKbps;
+    if (maxFps > 0 && out.fps > maxFps) out.fps = maxFps;
+    return out;
+}
+
+// Sessions that can't change at runtime (the test doubles, a platform without the
+// setters) are left alone: the host and the dashboard stay correct without them.
+template<class S>
+auto applyAdapt(S& session, const Adapt& a, int)
+    -> decltype(session.setTargetBitrate(0), session.setClientFpsCap(0), session.setClientScale(0), void())
+{
+    session.setTargetBitrate(a.kbps);
+    session.setClientFpsCap(a.fps);
+    session.setClientScale(a.scale);
+}
+template<class S>
+void applyAdapt(S&, const Adapt&, long) {}
+
 // One stdin reader owns the session. Only the display changes; the factory
 // retains the trusted settings, access policy and packet callbacks.
 // create(id, error, onEnded) returns a session that has not started, with
@@ -29,7 +80,7 @@ inline std::optional<int> displayCommand(const std::string& line)
 template<class Create>
 int runSession(Access access, int initial, Create create, std::istream& commands, std::ostream& errors,
                void (*selected)(int), void (*ended)(const std::string&),
-               void (*report)(const std::string&))
+               void (*report)(const std::string&), int maxKbps = 0, int maxFps = 0)
 {
     using Stopping = std::shared_ptr<std::atomic<bool>>;
     std::string error, line;
@@ -52,7 +103,15 @@ int runSession(Access access, int initial, Create create, std::istream& commands
         return 2;
     }
     selected(session->info().displayId);
+    // What the viewer last asked for, laid over each session the display switch starts.
+    std::optional<Adapt> adapted;
+    auto restore = [&] { if (adapted) applyAdapt(*session, *adapted, 0); };
     while (std::getline(commands, line)) {
+        if (const auto change = adaptCommand(line, maxKbps, maxFps)) {
+            adapted = change;
+            restore();
+            continue;
+        }
         if (line == "stats") {
             report(statsReport(session->info().displayId, session->streamStats().take()));
             continue;
@@ -89,6 +148,7 @@ int runSession(Access access, int initial, Create create, std::istream& commands
                     return 2;
                 }
             }
+            restore();
             selected(session->info().displayId);
             continue;
         }

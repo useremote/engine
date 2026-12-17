@@ -109,6 +109,7 @@ public:
     int height() const override { return m_Height; }
     DXGI_FORMAT format() const override { return m_Format; }
     DesktopRect desktopRect() const override { return m_DesktopRect; }
+    HMONITOR monitor() const override { return m_Monitor; }
     const CursorState& cursor() const override { return m_Cursor; }
     int cursorHotspotX() const override { return m_Cursor2.hotspotX(); }
     int cursorHotspotY() const override { return m_Cursor2.hotspotY(); }

@@ -33,6 +33,8 @@
 // After windows.h, which it would otherwise include lean.
 #include "WinPen.h"
 #include "WinTouch.h"
+#include "../../capture/windows/RemoteWindowCover.h"
+#include "../../capture/windows/RemoteWindowRegion.h"
 
 #include <algorithm>
 #include <atomic>
@@ -849,6 +851,22 @@ Win32Input::~Win32Input()
     stop();
 }
 
+void Win32Input::setProtectedDisplay(const capture::DesktopRect& display)
+{
+    if (display.left == m_ProtectedDisplay.left && display.top == m_ProtectedDisplay.top &&
+        display.right == m_ProtectedDisplay.right && display.bottom == m_ProtectedDisplay.bottom) return;
+    cancelTouchForDisplay();
+    releasePen();
+    m_Placed = false;
+    m_ProtectedAim = false;
+    m_ProtectedDisplay = display;
+}
+
+const capture::DesktopRect& Win32Input::syntheticDisplay() const
+{
+    return m_ProtectedWindowProcess ? m_ProtectedDisplay : m_DisplayRect;
+}
+
 void Win32Input::setDisplayRect(int left, int top, int right, int bottom)
 {
     const capture::DesktopRect rect{left, top, right, bottom};
@@ -932,8 +950,10 @@ bool Win32Input::start(std::string& error)
         // for a SYSTEM worker the desktop the follower stands on.
         auto gate = [this](int x, int y) {
             if (m_Follow && !m_PenDesktopOk) return false;
+            if (protectedPoint(x, y)) return false;
             HWND target = windowAt(POINT{x, y});
             if (!target) target = ::GetForegroundWindow();
+            if (capture::belongsToProtectedProcess(target, m_ProtectedWindowProcess)) return false;
             const char* why = gateReason(standingOf(target));
             return why[0] == 0;
         };
@@ -956,8 +976,10 @@ bool Win32Input::start(std::string& error)
         // at the pixel injected, in its space (the repeat's, per-monitor).
         auto gate = [this](int x, int y) {
             if (m_Follow && !m_PenDesktopOk) return false;
+            if (protectedPoint(x, y)) return false;
             HWND target = windowAt(POINT{x, y});
             if (!target) target = ::GetForegroundWindow();
+            if (capture::belongsToProtectedProcess(target, m_ProtectedWindowProcess)) return false;
             const char* why = gateReason(standingOf(target));
             return why[0] == 0;
         };
@@ -1300,6 +1322,24 @@ void Win32Input::runFollower()
 /// the sink never constructed, Windows refusing — and they look identical from
 /// the outside. This separates "nothing arrived" from "arrived and was
 /// refused", which is the first question every time.
+bool Win32Input::protectedPoint(int64_t x, int64_t y) const
+{
+    return m_ProtectedWindowProcess &&
+           capture::insideProtectedWindow(capture::protectedWindows(m_ProtectedWindowProcess), x, y);
+}
+
+bool Win32Input::protectedMousePosition(int64_t x, int64_t y) const
+{
+    if (!m_ProtectedWindowProcess) return false;
+    if (!m_DisplayRect.valid() || !m_ProtectedDisplay.valid()) return true;
+    // SendInput aims in the DPI-virtualized rectangle. The cover and hit test are in physical pixels.
+    const int64_t physicalX = m_ProtectedDisplay.left +
+        (x - m_DisplayRect.left) * m_ProtectedDisplay.width() / m_DisplayRect.width();
+    const int64_t physicalY = m_ProtectedDisplay.top +
+        (y - m_DisplayRect.top) * m_ProtectedDisplay.height() / m_DisplayRect.height();
+    return protectedPoint(physicalX, physicalY);
+}
+
 void Win32Input::injectNow(const InputEvent& event)
 {
     // A TV on plain HTTP (SessionConfig::defaultDesktopOnly), before anything
@@ -1347,12 +1387,19 @@ void Win32Input::injectNow(const InputEvent& event)
         if (!m_AllowElevated && !event.resync) settleAfterSwitch(!mouse);
         HWND target = nullptr;
         if (mouse && anchored()) {
+            if (protectedMousePosition(m_PlacedX, m_PlacedY)) return;
             POINT placed = {static_cast<LONG>(m_PlacedX), static_cast<LONG>(m_PlacedY)};
             target = windowAt(placed);
         } else if (mouse) {
+            if (m_ProtectedWindowProcess) {
+                POINT at{};
+                if (!::GetPhysicalCursorPos(&at) || protectedPoint(at.x, at.y)) return;
+            }
             target = windowUnderCursor();
         }
+        if (mouse && m_ProtectedAim) return;
         if (!target) target = ::GetForegroundWindow();
+        if (capture::belongsToProtectedProcess(target, m_ProtectedWindowProcess)) return;
         const WindowStanding& standing = cachedStanding(target, mouse ? m_UnderCursor : m_Focused);
         if (*gateReason(standing)) {
             m_Gated.fetch_add(1, std::memory_order_relaxed);
@@ -1374,6 +1421,11 @@ void Win32Input::injectNow(const InputEvent& event)
     // just above: one that comes and goes as a window loses activation would
     // otherwise flash the viewer's strip at every motion.
     HWND foreground = ::GetForegroundWindow();
+    if (event.type == InputEvent::Type::ControllerState &&
+        capture::belongsToProtectedProcess(foreground, m_ProtectedWindowProcess)) {
+        if (m_Gamepad) m_Gamepad->centreAll();
+        return;
+    }
     const WindowStanding& focused = cachedStanding(foreground, m_Focused);
     if (focused.level >= 0 || focused.ours) reportGate(focused, foreground);
     // First of each KIND, not first overall. A stream where the pointer moves
@@ -1514,6 +1566,7 @@ void Win32Input::injectKey(const InputEvent& event, bool down, bool throughKeybo
         // user holding a key genuinely wants typematic, and only the resync
         // path is suppressed.
         if (down && event.resync && m_HeldKeys.count(vk)) return;
+        if (!down && m_ProtectedWindowProcess && !m_HeldKeys.count(vk)) return;
 
         if (down && throughKeyboard && !event.resync && !m_HeldKeys.count(vk) &&
             !(event.keyFlags & kFlagNonNormalized) && keyboardReadyLocked(event.gaming)) {
@@ -1792,6 +1845,14 @@ void Win32Input::noteText(const WinTextCounts& counts, const std::string& unicod
 void Win32Input::injectMouseMove(int deltaX, int deltaY)
 {
     if (deltaX == 0 && deltaY == 0) return;
+    if (m_ProtectedWindowProcess) {
+        POINT at{};
+        if (!m_ProtectedDisplay.valid() || !::GetPhysicalCursorPos(&at)) return;
+        const int64_t x = std::clamp<int64_t>(at.x, m_ProtectedDisplay.left, m_ProtectedDisplay.right - 1);
+        const int64_t y = std::clamp<int64_t>(at.y, m_ProtectedDisplay.top, m_ProtectedDisplay.bottom - 1);
+        m_ProtectedAim = protectedPoint(x + deltaX, y + deltaY);
+        if (m_ProtectedAim) return;
+    }
 
     // A delta moves the pointer from wherever it IS — and that may be another
     // screen, invisible to a viewer who is looking at this one. Left there,
@@ -1805,13 +1866,34 @@ void Win32Input::injectMouseMove(int deltaX, int deltaY)
     // should not touch the host's mouse until the viewer does.
     bringCursorOntoDisplay();
 
+    // The pointer stops at the streamed display's edge. A delta that would carry it onto the
+    // neighbouring screen is cut to the distance left, so the viewer, who sees one display, never
+    // loses the host's pointer to another one. Pointer speed can still carry a move a pixel or
+    // two past, which keepCursorOnDisplay() takes back after the move.
+    {
+        POINT here = {};
+        if (m_DisplayRect.valid() && cursorPosition(here)) {
+            int cutX = deltaX;
+            int cutY = deltaY;
+            clampMove(pointerBounds(), here.x, here.y, deltaX, deltaY, cutX, cutY);
+            deltaX = cutX;
+            deltaY = cutY;
+            if (deltaX == 0 && deltaY == 0) return;
+        }
+    }
+
     // Through our mouse when there is one: a game reading Raw Input by device
     // sees it move. A placement above went through SendInput all the same,
     // and lands first.
     m_Relative = true;
+    bool throughMouse = false;
     if (m_Mouse) {
         std::lock_guard<std::mutex> lock(m_HeldMutex);
-        if (sendThroughMouseLocked(deltaX, deltaY, 0, 0)) return;
+        throughMouse = sendThroughMouseLocked(deltaX, deltaY, 0, 0);
+    }
+    if (throughMouse) {
+        keepCursorOnDisplay();
+        return;
     }
 
     // Relative motion passes through the pointer speed and acceleration the
@@ -1826,6 +1908,7 @@ void Win32Input::injectMouseMove(int deltaX, int deltaY)
     input.mi.dy = deltaY;
     input.mi.dwFlags = MOUSEEVENTF_MOVE;
     sendOne(input);
+    keepCursorOnDisplay();
 }
 
 bool Win32Input::takesPen()
@@ -1858,16 +1941,20 @@ void Win32Input::injectPen(const InputEvent& event)
     // as a click would be, on the window under the pen.
     bool open = !m_Follow || m_PenDesktopOk;
     if (open && penEventValid(event)) {
+        const auto& display = syntheticDisplay();
         int x = 0;
         int y = 0;
-        if (!penPointOnDisplay(m_DisplayRect.left, m_DisplayRect.top, m_DisplayRect.right,
-                               m_DisplayRect.bottom, event.penX, event.penY, x, y)) {
+        if (!penPointOnDisplay(display.left, display.top, display.right, display.bottom,
+                               event.penX, event.penY, x, y) ||
+            protectedPoint(x, y)) {
             open = false;
         } else {
             HWND target = windowAt(POINT{x, y});
             if (!target) target = ::GetForegroundWindow();
             const WindowStanding& standing = cachedStanding(target, m_UnderCursor);
-            if (*gateReason(standing)) {
+            if (capture::belongsToProtectedProcess(target, m_ProtectedWindowProcess)) {
+                open = false;
+            } else if (*gateReason(standing)) {
                 open = false;
                 m_Gated.fetch_add(1, std::memory_order_relaxed);
                 reportGate(standing, target);
@@ -1875,7 +1962,7 @@ void Win32Input::injectPen(const InputEvent& event)
         }
     }
     for (const InputEvent& step : m_PenTrack.apply(event, open))
-        m_Pen->send(penFrameOn(m_DisplayRect, step));
+        m_Pen->send(penFrameOn(syntheticDisplay(), step));
 }
 
 void Win32Input::releasePen()
@@ -1884,7 +1971,7 @@ void Win32Input::releasePen()
     if (!m_Pen || !m_Pen->isOpen()) return;
     if (m_Pen->takeGateLift()) return; // lifted by the repeat already
     for (const InputEvent& step : lift)
-        m_Pen->send(penFrameOn(m_DisplayRect, step));
+        m_Pen->send(penFrameOn(syntheticDisplay(), step));
 }
 
 bool Win32Input::takesTouch()
@@ -1946,15 +2033,18 @@ void Win32Input::injectTouch(const InputEvent& event)
             return false;
         }
         POINT at{};
-        if (!touchPixelOnDisplay(m_DisplayRect.left, m_DisplayRect.top, m_DisplayRect.right,
-                                 m_DisplayRect.bottom, point.x, point.y, at)) {
+        const auto& display = syntheticDisplay();
+        if (!touchPixelOnDisplay(display.left, display.top, display.right, display.bottom,
+                                 point.x, point.y, at)) {
             m_TouchDropped.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
+        if (protectedPoint(at.x, at.y)) return false;
         const ScopedPerMonitorDpi dpi;
         HWND target = windowAt(at);
         WinTouchTally::add(target ? m_TouchTally.windowFound : m_TouchTally.windowNone);
         if (!target) target = ::GetForegroundWindow();
+        if (capture::belongsToProtectedProcess(target, m_ProtectedWindowProcess)) return false;
         const WindowStanding& standing = cachedStanding(target, m_UnderTouch[point.id]);
         if (*gateReason(standing)) {
             m_Gated.fetch_add(1, std::memory_order_relaxed);
@@ -1967,7 +2057,7 @@ void Win32Input::injectTouch(const InputEvent& event)
     if (frame.empty()) return;
     WinTouchTally::add(m_TouchTally.frames);
     WinTouchFrame placed;
-    if (!touchFrameOn(m_DisplayRect, frame, placed)) {
+    if (!touchFrameOn(syntheticDisplay(), frame, placed)) {
         // A contact with no pixel on the display, which changed under the
         // fingers held: the frame is dropped (counted), never moved to an
         // edge, and what Windows holds is cancelled where it last was.
@@ -1978,7 +2068,7 @@ void Win32Input::injectTouch(const InputEvent& event)
     }
     if (m_Touch->send(placed)) {
         WinTouchTally::add(m_TouchTally.accepted);
-        tallyDowns(m_DisplayRect, placed, m_TouchTally);
+        tallyDowns(syntheticDisplay(), placed, m_TouchTally);
         return;
     }
     // Refused by Windows (counted): it and TouchTrack may no longer agree on
@@ -1987,7 +2077,7 @@ void Win32Input::injectTouch(const InputEvent& event)
     // anything Windows still holds it ends on its own.
     const TouchFrame cancel = m_TouchTrack.cancelAll();
     WinTouchFrame cancelPlaced;
-    if (!cancel.empty() && touchFrameOn(m_DisplayRect, cancel, cancelPlaced))
+    if (!cancel.empty() && touchFrameOn(syntheticDisplay(), cancel, cancelPlaced))
         m_Touch->send(cancelPlaced);
 }
 
@@ -1998,7 +2088,7 @@ void Win32Input::releaseTouch()
     if (m_Touch->takeGateLift()) return; // cancelled by the repeat already
     if (cancel.empty()) return;
     WinTouchFrame placed;
-    if (touchFrameOn(m_DisplayRect, cancel, placed))
+    if (touchFrameOn(syntheticDisplay(), cancel, placed))
         m_Touch->send(placed);
     else
         m_Touch->cancelHeld(); // where Windows last had them
@@ -2249,6 +2339,19 @@ void Win32Input::runRelease(void* blockerWindow)
     reportGate(standingOf(foreground), foreground, true);
 }
 
+PointerBounds Win32Input::pointerBounds() const
+{
+    return PointerBounds{m_DisplayRect.left, m_DisplayRect.top, m_DisplayRect.right, m_DisplayRect.bottom};
+}
+
+void Win32Input::keepCursorOnDisplay()
+{
+    // Pointer acceleration can carry a move past the edge the cut above computed without it.
+    POINT here = {};
+    if (!cursorPosition(here) || !needsReturn(pointerBounds(), here.x, here.y)) return;
+    bringCursorOntoDisplay();
+}
+
 void Win32Input::bringCursorOntoDisplay()
 {
     POINT here = {};
@@ -2284,6 +2387,8 @@ void Win32Input::injectMousePosition(const InputEvent& event)
     if (!clampToDisplay(m_DisplayRect, event.positionX, event.positionY, event.referenceWidth,
                         event.referenceHeight, x, y))
         return;
+    m_ProtectedAim = protectedMousePosition(x, y);
+    if (m_ProtectedAim) return;
 
     // A game that keeps warping the pointer to the middle of its window reads
     // the mouse as the distance from there — placing the client's position

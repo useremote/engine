@@ -80,6 +80,8 @@ void run_capture_tests()
     }
 #endif
 
+    if (std::getenv("MW_TEST_NO_DISPLAY_CAPTURE")) return;
+
     SECTION("Capture — Desktop Duplication against the real display");
 
 #if !defined(_WIN32)
@@ -806,8 +808,9 @@ void run_capture_tests()
             CHECK(wgc.height() > 0);
             CHECK(wgc.device() != nullptr);
             CHECK(wgc.desktopRect().valid());
-            // WGC has no HDR path here, deliberately: see openCapture().
-            CHECK_EQ(static_cast<int>(wgc.format()), static_cast<int>(DXGI_FORMAT_B8G8R8A8_UNORM));
+            CHECK(convert::ColorConvert::supportsSource(wgc.format()));
+            if (!target->hdrActive)
+                CHECK_EQ(static_cast<int>(wgc.format()), static_cast<int>(DXGI_FORMAT_B8G8R8A8_UNORM));
 
             capture::CapturedFrame wgcFrame;
             bool haveWgcFrame = false;

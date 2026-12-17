@@ -51,11 +51,11 @@ static bool switches(Access access)
         return false;
     if (selected != std::vector<int>{1, 1, 1, 0, 0, 1}) return false;
     // Only the live session's own ends, never the ones of a deliberate stop.
-    const size_t inputs = access == Access::Full ? 2 : access == Access::User ? 1 : 0;
+    const size_t inputs = access == Access::Full || access == Access::Elevated ? 2 : access == Access::User ? 1 : 0;
     if (ended != std::vector<std::string>(inputs, "encode failed")) return false;
     std::vector<int> expected{-1, 101, 9, 0, 201, 100};
     if (access != Access::View) expected.push_back(300);
-    if (access == Access::Full) expected.push_back(300);
+    if (access == Access::Full || access == Access::Elevated) expected.push_back(300);
     expected.insert(expected.end(), {3, 200, 103, 0, 100, -1, 200, 101, 201});
     return trace == expected;
 }
@@ -90,7 +90,7 @@ static bool reports()
 {
     using namespace mw::native;
     Capabilities caps;
-    if (codecReport(caps) != R"({"codecs":[],"hardware":false,"yuv444":[],"hdr":false,"gpus":[]})") return false;
+    if (codecReport(caps) != R"({"codecs":[],"hardware":false,"yuv444":[],"hdr":false,"hdrCodecs":[],"gpus":[]})") return false;
     caps.available = true;
     GpuInfo nvidia, igpu;
     nvidia.id = 0;
@@ -106,19 +106,19 @@ static bool reports()
     a.gpuId = 0;
     b.gpuId = 1;
     caps.displays = {a};
-    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true,"gpus":[]})")
+    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true,"hdrCodecs":["hevc"],"gpus":[]})")
         return false;
     caps.displays = {a, b};
-    if (codecReport(caps) != R"({"codecs":["hevc","h264"],"hardware":true,"yuv444":[],"hdr":false,"gpus":[]})") return false;
+    if (codecReport(caps) != R"({"codecs":["hevc","h264"],"hardware":true,"yuv444":[],"hdr":false,"hdrCodecs":[],"gpus":[]})") return false;
     caps.gpus[1].codecs.clear(); // the iGPU encodes nothing: its display is encoded on the NVIDIA card
-    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true,"gpus":[]})")
+    if (codecReport(caps) != R"({"codecs":["av1","hevc","h264"],"hardware":true,"yuv444":["hevc","h264"],"hdr":true,"hdrCodecs":["hevc"],"gpus":[]})")
         return false;
     caps.gpus[0].codecs.clear();
     FallbackEncoder cpu;
     cpu.api = EncoderApi::Software;
     cpu.codecs = {Codec::H264};
     caps.fallbacks = {cpu};
-    return codecReport(caps) == R"({"codecs":["h264"],"hardware":false,"yuv444":[],"hdr":false,"gpus":[]})";
+    return codecReport(caps) == R"({"codecs":["h264"],"hardware":false,"yuv444":[],"hdr":false,"hdrCodecs":[],"gpus":[]})";
 }
 
 // Touch lines reach the session as one-contact Touch events, except under View.
@@ -156,12 +156,58 @@ static bool touches(Access access)
     return true;
 }
 
+// The viewer's runtime quality controls: parsed strictly, held to what the stream started with,
+// applied to the live session and laid over the one a display switch starts.
+struct TuningSession {
+    std::vector<std::string>& trace;
+    int displayId = 0;
+    std::unique_ptr<mw::native::StreamStats> stats = std::make_unique<mw::native::StreamStats>();
+    mw::native::StreamStats& streamStats() { return *stats; }
+    bool start(std::string&) { return true; }
+    void stop() {}
+    const TuningSession& info() const { return *this; }
+    void sendInput(const mw::native::InputEvent&) { trace.push_back("input"); }
+    void setTargetBitrate(int kbps) { trace.push_back("kbps " + std::to_string(kbps)); }
+    void setClientFpsCap(int fps) { trace.push_back("fps " + std::to_string(fps)); }
+    void setClientScale(int percent) { trace.push_back("scale " + std::to_string(percent)); }
+};
+
+static bool tuning(Access access)
+{
+    const auto parsed = adaptCommand("adapt 6000 30 50", 20000, 60);
+    if (!parsed || !(*parsed == Adapt{6000, 30, 50})) return false;
+    // Never above what the stream started with, and never malformed.
+    const auto high = adaptCommand("adapt 90000 144 100", 20000, 60);
+    if (!high || !(*high == Adapt{20000, 60, 100})) return false;
+    const auto uncapped = adaptCommand("adapt 20000 0 100", 20000, 60);
+    if (!uncapped || uncapped->fps != 0) return false;
+    for (const auto line : {"adapt", "adapt ", "adapt 6000 30", "adapt 6000 30 50 1", "adapt 6000 30 50 ", "adapt 6000  30 50",
+                            "adapt -1 30 50", "adapt 499 30 50", "adapt 6000 4 50", "adapt 6000 241 50", "adapt 6000 30 24",
+                            "adapt 6000 30 101", "adapt 6000 30 5\n0", "adapt 6000 3o 50", "adapt 99999999999 30 50", "ADAPT 6000 30 50"})
+        if (adaptCommand(line, 20000, 60)) return false;
+    if (adaptCommand("adapt 6000 30 50", 0, 0)) return false;
+
+    std::vector<std::string> trace;
+    auto create = [&](int id, std::string&, std::function<void(const std::string&)>) {
+        trace.push_back("open " + std::to_string(id));
+        return std::make_unique<TuningSession>(TuningSession{trace, id});
+    };
+    std::istringstream commands("adapt 6000 30 50\nadapt 1 2 3\ndown 65\ndisplay 1\nadapt 20000 0 100\n");
+    std::ostringstream errors;
+    if (runSession(access, 0, create, commands, errors, [](int) {}, [](const std::string&) {},
+                   [](const std::string&) {}, 20000, 60)) return false;
+    std::vector<std::string> expected{"open 0", "kbps 6000", "fps 30", "scale 50"};
+    if (access != Access::View) expected.push_back("input");
+    expected.insert(expected.end(), {"open 1", "kbps 6000", "fps 30", "scale 50", "kbps 20000", "fps 0", "scale 100"});
+    return trace == expected;
+}
+
 int main()
 {
     mw::native::InputEvent e;
     for (const auto line : {"move 0 10000", "relative -12 0", "down 65", "up 65", "press 1", "release 1", "wheel -120"})
-        if (decode(Access::View, line, e) || !decode(Access::User, line, e) || !decode(Access::Full, line, e)) return 1;
-    if (!decode(Access::Full, "attention", e) || decode(Access::User, "attention", e) ||
+        if (decode(Access::View, line, e) || !decode(Access::User, line, e) || !decode(Access::Elevated, line, e) || !decode(Access::Full, line, e)) return 1;
+    if (!decode(Access::Full, "attention", e) || !decode(Access::Elevated, "attention", e) || decode(Access::User, "attention", e) ||
         decode(Access::View, "attention", e)) return 2;
     for (const auto line : {"down 300", "move -1 1", "press 6", "down 13\nattention", "config full", "wheel 5000"})
         if (decode(Access::Full, line, e)) return 3;
@@ -169,13 +215,15 @@ int main()
                             "display 2147483648", "display 1 down 65", "display 0\nattention"})
         if (displayCommand(line)) return 4;
     if (displayCommand("display " + std::string(57, '0'))) return 5;
-    for (auto access : {Access::View, Access::User, Access::Full})
+    for (auto access : {Access::View, Access::User, Access::Elevated, Access::Full})
         if (!switches(access)) return 6;
     if (!unrecoverable()) return 7;
+    for (auto access : {Access::View, Access::User, Access::Elevated, Access::Full})
+        if (!tuning(access)) return 20;
     if (!reports()) return 8;
     for (const auto line : {"touch down 0 0 0", "touch move 9 10000 10000 1024", "touch up 3 5000 5000",
                             "touch cancel 1 1 1 0", "touch down 0 0 0 "})
-        if (decode(Access::View, line, e) || !decode(Access::User, line, e) || !decode(Access::Full, line, e)) return 9;
+        if (decode(Access::View, line, e) || !decode(Access::User, line, e) || !decode(Access::Elevated, line, e) || !decode(Access::Full, line, e)) return 9;
     if (!decode(Access::User, "touch move 2 2500 7500 512", e) || e.type != mw::native::InputEvent::Type::Touch ||
         e.touchCount != 1 || e.touches[0].phase != mw::native::InputEvent::TouchPhase::Move || e.touches[0].id != 2 ||
         e.touches[0].x != 0.25f || e.touches[0].y != 0.75f || e.touches[0].pressure != 0.5f) return 10;
@@ -189,6 +237,6 @@ int main()
                             "touchdown 0 0 0"})
         if (decode(Access::Full, line, e)) return 12;
     if (decode(Access::Full, "touch down 0 0 0" + std::string(49, ' '), e)) return 13;
-    for (auto access : {Access::View, Access::User, Access::Full})
+    for (auto access : {Access::View, Access::User, Access::Elevated, Access::Full})
         if (!touches(access)) return 14;
 }

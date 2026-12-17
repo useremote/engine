@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <algorithm>
 #include <mw/native/Capabilities.h>
 #include <string>
 
@@ -60,17 +61,20 @@ std::string gpuReport(const mw::native::Capabilities& caps, CodecName codecName)
         for (size_t j = 0; j <= i; ++j)
             if (caps.gpus[j].name == gpu.name) ++number;
         if (gpu.encoders.empty() || gpu.codecs.empty() || gpu.name.empty() || gpu.name.size() > kGpuNameMax) continue;
-        std::string codecs = "[";
-        bool firstCodec = true;
-        for (Codec codec : {Codec::Av1, Codec::Hevc, Codec::H264})
-            for (Codec has : gpu.codecs)
-                if (has == codec) {
-                    codecs += std::string(firstCodec ? "\"" : ",\"") + codecName(codec) + "\"";
-                    firstCodec = false;
-                    break;
-                }
+        const auto list = [&](auto supported) {
+            std::string codecs = "[";
+            for (Codec codec : {Codec::Av1, Codec::Hevc, Codec::H264}) {
+                if (std::find(gpu.codecs.begin(), gpu.codecs.end(), codec) == gpu.codecs.end() ||
+                    !supported(codec)) continue;
+                if (codecs.size() > 1) codecs += ',';
+                codecs += std::string("\"") + codecName(codec) + '"';
+            }
+            return codecs + "]";
+        };
         out += std::string(first ? "" : ",") + "{\"name\":" + jsonString(gpu.name) + ",\"number\":" +
-               std::to_string(number) + ",\"codecs\":" + codecs + "]}";
+               std::to_string(number) + ",\"codecs\":" + list([](Codec) { return true; }) +
+               ",\"hdrCodecs\":" + list([&](Codec codec) { return gpu.supportsHdr(codec); }) +
+               ",\"yuv444\":" + list([&](Codec codec) { return gpu.supports444(codec); }) + "}";
         first = false;
     }
     return out + "]";

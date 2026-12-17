@@ -1478,6 +1478,7 @@ private:
             out.data = encoded.data;
             out.size = encoded.size;
             out.keyframe = encoded.keyframe;
+            out.hdr = m_Info.hdr;
             out.frameNumber = frameNumber++;
             out.avgQp = encoded.avgQp;
             out.presentUs = stamps.presentUs;

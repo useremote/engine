@@ -5,7 +5,8 @@
 #include <string>
 
 namespace remote {
-enum class Access { View, User, Full };
+// Elevated is Control plus elevated keys (Ctrl+Alt+Del, elevated windows) without Full's other powers.
+enum class Access { View, User, Elevated, Full };
 
 // One finger per line: touch <down|move|up|cancel> <id 0..9> <x 0..10000> <y 0..10000> [pressure 0..1024].
 // x and y are the absolute mouse path's units; pressure 0 or absent means unknown.
@@ -43,7 +44,7 @@ inline bool decode(Access access, const std::string& line, mw::native::InputEven
     std::string op;
     int a, b;
     if (!(in >> op)) return false;
-    if (op == "attention" && access == Access::Full) {
+    if (op == "attention" && (access == Access::Full || access == Access::Elevated)) {
         event.type = Type::SecureAttention;
     } else if (op == "touch") {
         if (!decodeTouch(in, event)) return false;

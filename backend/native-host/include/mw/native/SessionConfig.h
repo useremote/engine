@@ -242,6 +242,15 @@ struct SessionConfig
     /// with it elsewhere is refused. Each change is said once in the log.
     bool defaultDesktopOnly = false;
 
+    /// Windows host UI to cover in the capture and exclude from remote input. Zero disables it.
+    uint32_t protectedWindowProcess = 0;
+
+    /// This session replaces another one on the same stream: the viewer chose another display. The
+    /// host's pointer stays where it is. A session that starts a stream brings a pointer it draws
+    /// itself onto the display (recentrePointerIfAway); a switch must not, or the host's mouse jumps
+    /// onto the display the viewer picked.
+    bool keepPointer = false;
+
     /// Silence the host's own speakers for the length of the session, the way
     /// GameStream's `localAudioPlayMode=0` does: the viewer hears the game, the
     /// room does not. Best effort — whether the machine has a way to mute its

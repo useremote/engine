@@ -280,7 +280,7 @@ void run_vendor_encode12_tests()
             if (api == EncoderApi::Nvenc) {
                 NvencEncoder12 encoder;
                 runOn(encoder, device, codec, false, frames);
-                if (gpu->supports10Bit && codec != Codec::H264) {
+                if (gpu->supportsHdr(codec)) {
                     NvencEncoder12 tenBit;
                     runOn(tenBit, device, codec, true, 8);
                 }

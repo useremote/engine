@@ -316,8 +316,7 @@ bool select(const Capabilities& caps, const SessionConfig& config, Selection& ou
     // The fallback tier never carries it: 10-bit is a second reason for a weak
     // machine to fall behind, and a browser that is handed PQ it cannot place
     // shows a washed-out picture rather than an error (§21.10).
-    out.hdrCapable = !fallback && out.gpu->supports10Bit &&
-                     (out.codec == Codec::Hevc || out.codec == Codec::Av1);
+    out.hdrCapable = !fallback && out.gpu->supportsHdr(out.codec);
     out.hdr = config.hdr && out.hdrCapable && out.display->hdrActive;
     if (config.hdr && !out.hdr) {
         log::info("[native] HDR requested but not achievable here — streaming SDR");

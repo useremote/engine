@@ -18,6 +18,7 @@
 #include "../../audio/windows/HostMute.h"
 #include "../../audio/windows/WasapiLoopback.h"
 #include "../../capture/windows/DxgiDuplication.h"
+#include "../../capture/windows/RemoteWindowCover.h"
 #include "../../capture/windows/WgcCapture.h"
 #include "../../convert/windows/ColorConvert.h"
 #include "../../core/CadenceAlign.h"
@@ -42,6 +43,7 @@
 #include "../../encode/RateGovernor.h"
 #include "../../encode/windows/AmfApi.h"
 #include "../../encode/windows/NvencApi.h"
+#include "../../input/PointerBounds.h"
 #include "../../input/windows/Win32Input.h"
 #include "DisplayModeHold.h"
 #include "DisplayOutputs.h"
@@ -374,8 +376,7 @@ public:
         // again here because this is the line a session log is read from, and
         // a stream that quietly returns 4:2:0 looks like the setting does
         // nothing.
-        const bool yuv444 = m_Target.yuv444;
-        if (m_Config.yuv444 && !yuv444)
+        if (m_Config.yuv444 && !m_Target.yuv444)
             log::info("[native] 4:4:4 requested but not granted — streaming 4:2:0");
 
         // The rate the encoder's budget is dimensioned for, and whether the
@@ -442,7 +443,15 @@ public:
                       std::to_string(m_Config.width) + "x" + std::to_string(m_Config.height) +
                       " -> " + std::to_string(frame.width) + "x" + std::to_string(frame.height));
         }
-        if (!buildPipeline(frame.width, frame.height, error)) return false;
+        if (!buildPipeline(frame.width, frame.height, error)) {
+            if (!m_Target.hdr && !m_Target.yuv444) return false;
+            log::warning("[native] advanced color initialization failed (" + error +
+                         ") — retrying with 8-bit 4:2:0");
+            m_Target.hdr = false;
+            m_Target.yuv444 = false;
+            error.clear();
+            if (!buildPipeline(frame.width, frame.height, error)) return false;
+        }
 
         m_Info = SessionInfo{};
         m_Info.displayId = display->id;
@@ -465,7 +474,7 @@ public:
         noteDesktopRect();
         m_Info.displayHdr = display->hdrActive;
         m_Info.hdrCapable = m_Target.hdrCapable;
-        m_Info.yuv444 = yuv444;
+        m_Info.yuv444 = m_Target.yuv444;
         {
             std::lock_guard<std::mutex> lock(m_FormatMutex);
             m_LastFormat = DisplayFormat{m_Info.displayWidth, m_Info.displayHeight, m_Info.width,
@@ -579,6 +588,9 @@ public:
                 if (m_Config.onPadNumber) m_Config.onPadNumber(controllerNumber, hostNumber);
             });
         sink->setAllowElevated(m_Config.allowElevatedInput);
+        sink->setProtectedWindowProcess(m_Config.protectedWindowProcess);
+        if (m_Config.protectedWindowProcess && m_Capture)
+            sink->setProtectedDisplay(capture::physicalMonitorRect(m_Capture->monitor()));
         if (m_DesktopGate) sink->setDesktopGate(m_DesktopGate);
         if (m_Config.tuning.clickTrace) sink->setClickTrace(&m_ClickTrace);
         // On a host with no pointing device, a mouse of its own: the pointer,
@@ -877,9 +889,11 @@ public:
     void setClientFpsCap(int fps) override
     {
         // Bounded like everything that crosses the network from a page. Zero
-        // lifts the cap; a cap under 15 would be a slideshow nobody asked for.
+        // lifts the cap. 5 fps is the least a viewer may ask for: a tab in the
+        // background (headless/session.h `adapt`) wants a slideshow on purpose;
+        // a decoder that is merely slow never asks for under 15.
         if (fps < 0) fps = 0;
-        if (fps > 0 && fps < 15) fps = 15;
+        if (fps > 0 && fps < 5) fps = 5;
         if (fps > 1000) fps = 1000;
         if (m_ClientFpsCap.exchange(fps) == fps) return;
         // A decoder that asks for fewer frames is never stepped above its
@@ -890,6 +904,15 @@ public:
         // Same road as a client screen that changed: the loop re-chooses the
         // gate between two frames.
         m_ClientRefreshDirty.store(true);
+    }
+
+    void setClientScale(int percent) override
+    {
+        if (percent < 25) percent = 25;
+        if (percent > 100) percent = 100;
+        if (m_ClientScale.exchange(percent) == percent) return;
+        // The loop rebuilds the pipeline between two frames (applyLoadCap).
+        m_PendingResize.store(true);
     }
 
     FpsStep setClientFpsStep(int fps) override
@@ -1478,12 +1501,6 @@ private:
             m_Capture.reset();
             return false;
         }
-        // ⚠️ HDR is not carried on this path. WGC can deliver FP16, but nothing
-        // here has ever seen it do so — the machines that need the fallback are
-        // exactly the ones nobody has an HDR panel on — and an unwatched colour
-        // pipeline is how a stream ends up subtly wrong for months (the rule
-        // AMF and oneVPL are held to in §16.3). The session downgrades itself
-        // below, on the format the capture really hands over.
         m_CaptureApi = CaptureApi::WindowsGraphicsCapture;
         return true;
     }
@@ -2055,8 +2072,8 @@ private:
                           "x" + std::to_string(m_Capture->height()) + " — the stream follows it: " +
                           std::to_string(m_FullWidth) + "x" + std::to_string(m_FullHeight) +
                           " -> " + std::to_string(full.width) + "x" + std::to_string(full.height));
-                frameWidth = encode::EncodeLoadCap::scaled(full.width, m_LoadCap.percent());
-                frameHeight = encode::EncodeLoadCap::scaled(full.height, m_LoadCap.percent());
+                frameWidth = encode::EncodeLoadCap::scaled(full.width, scalePercent());
+                frameHeight = encode::EncodeLoadCap::scaled(full.height, scalePercent());
             }
         }
 
@@ -2087,7 +2104,11 @@ private:
         {
             const capture::DesktopRect& rect = m_Capture->desktopRect();
             std::lock_guard<std::mutex> lock(m_InputMutex);
-            if (m_Input) m_Input->setDisplayRect(rect.left, rect.top, rect.right, rect.bottom);
+            if (m_Input) {
+                m_Input->setDisplayRect(rect.left, rect.top, rect.right, rect.bottom);
+                if (m_Config.protectedWindowProcess)
+                    m_Input->setProtectedDisplay(capture::physicalMonitorRect(m_Capture->monitor()));
+            }
         }
 
         // The desktop changed size while the frame did not, so the pointer's
@@ -3383,7 +3404,9 @@ private:
             // start from on a still screen (see the resize above).
             const bool retain = (composite && m_Capture->cursor().visible) ||
                                 m_Target.encoder == EncoderApi::Software;
-            if (!m_Pipeline->convert(*m_Capture, frame.texture, pointerToDraw(), cursorDraw(),
+            ID3D11Texture2D* picture = frame.texture;
+            if (!m_WindowCover.apply(m_Config.protectedWindowProcess, *m_Capture, picture, error) ||
+                !m_Pipeline->convert(*m_Capture, picture, pointerToDraw(), cursorDraw(),
                                      retain, error)) {
                 m_StreamStats.skipped();
                 m_Pipeline->beforeCaptureRelease();
@@ -3607,7 +3630,7 @@ private:
     }
 
     /// What goes to onVideo for @p encoded, numbered @p frameNumber.
-    static EncodedFrame encodedFrame(const encode::EncoderOutput& encoded, uint32_t frameNumber,
+    EncodedFrame encodedFrame(const encode::EncoderOutput& encoded, uint32_t frameNumber,
                                      const FrameStamps& stamps, int encoderKbps)
     {
         EncodedFrame out;
@@ -3624,6 +3647,8 @@ private:
         out.gpuConvertUs = encoded.gpuConvertUs;
         out.gpuEncodeUs = encoded.gpuEncodeUs;
         out.encoderKbps = encoderKbps;
+        out.hdr = m_Target.hdr;
+        out.yuv444 = m_Target.yuv444;
         return out;
     }
 
@@ -3823,8 +3848,8 @@ private:
     /// capture, and the device the copy lives on, are not rebuilt here.
     bool applyLoadCap()
     {
-        const int width = encode::EncodeLoadCap::scaled(m_FullWidth, m_LoadCap.percent());
-        const int height = encode::EncodeLoadCap::scaled(m_FullHeight, m_LoadCap.percent());
+        const int width = encode::EncodeLoadCap::scaled(m_FullWidth, scalePercent());
+        const int height = encode::EncodeLoadCap::scaled(m_FullHeight, scalePercent());
         if (width == m_Info.width && height == m_Info.height) return false;
 
         std::string error;
@@ -3846,12 +3871,20 @@ private:
         m_Info.width = m_Pipeline->outputWidth();
         m_Info.height = m_Pipeline->outputHeight();
         m_ForceKeyframe.store(true);
-        log::info("[native] cpu cap: " + std::to_string(wasWidth) + "x" +
+        log::info("[native] picture size: " + std::to_string(wasWidth) + "x" +
                   std::to_string(wasHeight) + " -> " + std::to_string(m_Info.width) + "x" +
-                  std::to_string(m_Info.height) + " (" + std::to_string(m_LoadCap.percent()) +
-                  "% of the display) — the CPU encoder sets the latency, so pixels give way "
-                  "before frames");
+                  std::to_string(m_Info.height) + " (" + std::to_string(scalePercent()) +
+                  "% of the display: cpu cap " + std::to_string(m_LoadCap.percent()) +
+                  "%, viewer " + std::to_string(m_ClientScale.load()) + "%)");
         return true;
+    }
+
+    /// The share of the full picture to encode: the load cap's rung, or what
+    /// the viewer asked for (setClientScale), whichever is smaller.
+    int scalePercent() const
+    {
+        const int cap = m_LoadCap.percent(), asked = m_ClientScale.load();
+        return cap < asked ? cap : asked;
     }
 
     /// One wake-up of the capture into the click trace (clicktrace=1): what it
@@ -4062,7 +4095,7 @@ private:
     void recentrePointerIfAway()
     {
         static constexpr int64_t kIntervalUs = 200000;
-        if (m_RecentreDone || !m_Capture) return;
+        if (!input::recentreAtStart(m_RecentreDone, m_Config.keepPointer) || !m_Capture) return;
         const int64_t nowUs = steadyNowUs();
         if (nowUs - m_LastRecentreCheckUs < kIntervalUs) return;
         m_LastRecentreCheckUs = nowUs;
@@ -4919,6 +4952,7 @@ private:
     std::string m_SignInLastDesktop;
 
     SessionConfig m_Config;
+    capture::RemoteWindowCover m_WindowCover;
     /// The Selector's decision. Read, never re-derived.
     ResolvedTarget m_Target;
     SessionCallbacks m_Callbacks;
@@ -5125,7 +5159,7 @@ private:
     ClickTrace m_ClickTrace;
     /// DWM refused its timing once: said once, then left out.
     bool m_DwmTimingRefused = false;
-    std::unique_ptr<input::IInputSink> m_Input;
+    std::unique_ptr<input::Win32Input> m_Input;
     /// See setInputGateCallback. Kept here so a listener registered before the
     /// sink exists is not lost. Guarded by m_InputMutex.
     InputGateCallback m_OnInputGate;
@@ -5248,6 +5282,8 @@ private:
     std::unique_ptr<platform::DisplayModeHold> m_ModeHold;
     encode::EncodeLoadCap m_LoadCap;
     std::atomic<bool> m_PendingResize{false};
+    /// What the viewer asked the picture size to be, in percent (setClientScale).
+    std::atomic<int> m_ClientScale{100};
     /// The resample guard (noteScalerLoad): GPU time of the frames seen so far
     /// in the current window, and whether MW_SCALER pinned the filter, which
     /// the guard then leaves alone — an A/B is not to be overruled.

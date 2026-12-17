@@ -20,6 +20,7 @@
 #include "../../capture/windows/IWindowsCapture.h"
 #include "../IInputSink.h"
 #include "../PenTrack.h"
+#include "../PointerBounds.h"
 #include "../RecentreDetector.h"
 #include "../TouchTrack.h"
 #include "../SystemKeyboard.h"
@@ -92,6 +93,8 @@ public:
     void inject(const InputEvent& event) override;
     void setDisplayRect(int left, int top, int right, int bottom) override;
     void setAllowElevated(bool allow) override;
+    void setProtectedWindowProcess(uint32_t process) { m_ProtectedWindowProcess = process; }
+    void setProtectedDisplay(const capture::DesktopRect& display);
     void setDesktopGate(std::shared_ptr<DesktopGate> gate) override;
     void releaseForGate() override;
     void setGateCallback(InputGateCallback callback) override;
@@ -125,6 +128,13 @@ public:
     bool takesTouch() override;
 
 private:
+    bool protectedPoint(int64_t x, int64_t y) const;
+    bool protectedMousePosition(int64_t x, int64_t y) const;
+    const capture::DesktopRect& syntheticDisplay() const;
+    uint32_t m_ProtectedWindowProcess = 0;
+    capture::DesktopRect m_ProtectedDisplay;
+    bool m_ProtectedAim = false;
+
     /// The body of releaseBlock, on its own thread — see the .cpp.
     void runRelease(void* blockerWindow);
 
@@ -165,6 +175,9 @@ private:
     /// Warp the pointer to the nearest point of the captured display if it is
     /// on another screen. A relative move applied from there is visible.
     void bringCursorOntoDisplay();
+    /// After a relative move: take the pointer back if the move carried it off the display.
+    void keepCursorOnDisplay();
+    PointerBounds pointerBounds() const;
     /// A client position — placed as such, or, once a game is found to be
     /// re-centring the pointer, applied as the delta from the previous one.
     /// See RecentreDetector.

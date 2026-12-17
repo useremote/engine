@@ -71,6 +71,7 @@ if(WIN32)
         src/platform/windows/d3d12/DdaInterop.cpp
         src/capture/windows/DxgiDuplication.cpp
         src/capture/windows/WgcCapture.cpp
+        src/capture/windows/RemoteWindowCover.cpp
         src/capture/windows/CursorShape.cpp
         src/capture/windows/Win32Cursor.cpp
         src/convert/windows/ColorConvert.cpp
@@ -577,6 +578,7 @@ if(MW_BUILD_TESTS)
         tests/test_host_mute.cpp
         tests/test_evdev_keymap.cpp
         tests/test_pointer_clamp.cpp
+        tests/test_pointer_bounds.cpp
         tests/test_recentre_detector.cpp
         tests/test_wheel_carry.cpp
         tests/test_pen_track.cpp

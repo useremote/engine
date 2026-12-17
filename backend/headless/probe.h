@@ -29,8 +29,8 @@ inline std::string codecReport(const mw::native::Capabilities& caps)
     for (const GpuInfo& gpu : caps.gpus)
         if (!any && encodes(&gpu)) any = &gpu;
 
-    std::vector<Codec> codecs, yuv444;
-    bool hardware = false, hdr = false;
+    std::vector<Codec> codecs, yuv444, hdrCodecs;
+    bool hardware = false;
     if (caps.available && any) {
         std::vector<const GpuInfo*> used;
         for (const DisplayInfo& display : caps.displays) {
@@ -38,19 +38,19 @@ inline std::string codecReport(const mw::native::Capabilities& caps)
             used.push_back(encodes(own) ? own : any);
         }
         if (used.empty()) used.push_back(any);
-        hardware = hdr = true;
+        hardware = true;
         for (Codec codec : {Codec::Av1, Codec::Hevc, Codec::H264}) {
-            bool all = true, all444 = true;
+            bool all = true, all444 = true, allHdr = true;
             for (const GpuInfo* gpu : used) {
                 const bool has = std::find(gpu->codecs.begin(), gpu->codecs.end(), codec) != gpu->codecs.end();
                 all &= has;
                 all444 &= has && gpu->supports444(codec);
+                allHdr &= has && gpu->supportsHdr(codec);
             }
             if (all) codecs.push_back(codec);
             if (all444) yuv444.push_back(codec);
+            if (allHdr) hdrCodecs.push_back(codec);
         }
-        for (const GpuInfo* gpu : used) hdr &= gpu->supports10Bit;
-        hdr &= std::any_of(codecs.begin(), codecs.end(), [](Codec c) { return c != Codec::H264; });
     } else if (caps.available) {
         if (const FallbackEncoder* fallback = bestFallback(caps)) {
             hardware = fallback->hardware;
@@ -65,7 +65,7 @@ inline std::string codecReport(const mw::native::Capabilities& caps)
         return out + "]";
     };
     return "{\"codecs\":" + list(codecs) + ",\"hardware\":" + (hardware && !codecs.empty() ? "true" : "false") +
-           ",\"yuv444\":" + list(yuv444) + ",\"hdr\":" + (hdr ? "true" : "false") +
-           ",\"gpus\":" + (caps.available ? gpuReport(caps, codecName) : std::string("[]")) + "}";
+           ",\"yuv444\":" + list(yuv444) + ",\"hdr\":" + (!hdrCodecs.empty() ? "true" : "false") +
+           ",\"hdrCodecs\":" + list(hdrCodecs) + ",\"gpus\":" + (caps.available ? gpuReport(caps, codecName) : std::string("[]")) + "}";
 }
 } // namespace remote

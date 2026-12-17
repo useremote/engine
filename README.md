@@ -24,7 +24,7 @@
 
 Remote Engine is a **headless fork** of [Moonlight Web](https://github.com/linckosz/moonlight-web) by Bruno Martin (upstream branch `main`). It keeps upstream's **native engine**, which captures the desktop on the GPU, hands the surface straight to the GPU encoder and encodes Opus audio, and drops everything around it. The only executable built is `remote-engine.exe`, a **child process of the Remote desktop app**. It has no listener, no web assets, no account database, no guest links and no tray. **Remote owns sign-in, pairing and authorization**; the engine trusts whoever holds its pipes.
 
-What the fork removed from upstream: the web frontend and its server, the REST API, the PIN and guest accounts, session sharing, the installers and Docker images, the tray, the translations, the LAN HTTP and TV pages, and the pairing of external GameStream hosts (Sunshine, Wolf, MultiSeat). Upstream's protocol libraries and configuration sources remain in the tree so that upstream changes can still be merged; they are not built. See [docs/upstream-review.md](docs/upstream-review.md) for how upstream is tracked.
+What the fork removed from upstream: the web frontend and its server, the REST API, the PIN and guest accounts, session sharing, the installers and Docker images, the tray, the translations, the LAN HTTP and TV pages, and the pairing of external GameStream hosts (Sunshine, Wolf, MultiSeat). Upstream's protocol libraries and configuration sources remain in the tree so that upstream changes can still be merged; they are not built. See the [upstream sync workflow](https://github.com/useremote/remote/blob/main/.github/workflows/sync-upstream.yml).
 
 What the fork added:
 
@@ -53,7 +53,7 @@ Upstream's pipeline notes still apply to the engine: an Intel GPU takes a D3D12 
   REMOTE DESKTOP APP                              REMOTE ENGINE (remote-engine.exe)
  +-------------------------------+   stdin      +--------------------------------------+
  | sign-in, pairing, access      | -----------> | settings line, then input commands,  |
- | control, transport to viewer  |              | "display <id>", "stats"              |
+ | control, transport to viewer  |              | "display <id>", "stats", "adapt ..." |
  |                               |   stdout     |                                      |
  |                               | <----------- | native host:                         |
  +-------------------------------+  records     |   capture  DXGI, WGC, KMS, PipeWire, |
@@ -93,7 +93,7 @@ The only argument, argv[1], must be exactly `full`, `user`, `view` or `probe`, o
 
 ### Settings line
 
-The host writes one line of 25 space-separated fields: width, height, fps, kbps, audio, composite cursor, display ID, codec, HDR, 4:4:4, host mute, audio source, fit box, allow upscale, follow shape, intra refresh, governor floor percent, video pipeline (0, 11 or 12), GPU, NVENC preset, VPL usage, VBV frames, DPB frames, VPL window and minimum NVENC QP. Two optional fields may follow: the encoder GPU the owner chose, see [Encoder GPU choice](#encoder-gpu-choice). Audio takes `all`, `focused` or `app:filename.exe`. Flags are 0 or 1. Subsequent lines select a display, request statistics or send an input command defined in [input.h](backend/headless/input.h). EOF ends the session.
+The host writes one line of 25 space-separated fields: width, height, fps, kbps, audio, composite cursor, display ID, codec, HDR, 4:4:4, host mute, audio source, fit box, allow upscale, follow shape, intra refresh, governor floor percent, video pipeline (0, 11 or 12), GPU, NVENC preset, VPL usage, VBV frames, DPB frames, VPL window and minimum NVENC QP. Two optional fields may follow: the encoder GPU the owner chose, see [Encoder GPU choice](#encoder-gpu-choice). Audio takes `all`, `focused` or `app:filename.exe`. Flags are 0 or 1. Subsequent lines select a display, tune the running stream, request statistics or send an input command defined in [input.h](backend/headless/input.h). EOF ends the session.
 
 ### Exit codes
 
@@ -120,19 +120,29 @@ The choice is a wish, never a failure: when the named GPU is gone, cannot encode
 
 Send `display <id>` followed by a newline to switch monitors in the same child. All three streaming scopes can select a display. View still rejects every input event. Both the startup field and the command use native `DisplayInfo::id`. Use `-1` for the primary display or a nonnegative decimal ID. On Windows, count attached DXGI outputs from zero across adapters in `EnumAdapters1` then `EnumOutputs` order, skipping software adapters, failed descriptors and detached outputs. Windows Settings numbers and GDI enumeration order can differ. Refresh IDs after topology changes.
 
-The engine validates the target before stopping capture. An unknown ID leaves the stream running. A switch restarts native capture and audio with the original settings, so expect a brief gap and possibly a different frame size. If startup fails, the child tries to reopen the previous display and exits with code 2 if recovery fails.
+The engine validates the target before stopping capture. An unknown ID leaves the stream running. A switch restarts native capture and audio with the original settings, so expect a brief gap and possibly a different frame size. If startup fails, the child tries to reopen the previous display and exits with code 2 if recovery fails. On Windows, switching displays leaves the pointer in place. Relative mouse input stays within the selected display.
 
 ### Native touch
 
 Touch is one finger per line, `touch <down|move|up|cancel> <id 0-9> <x 0-10000> <y 0-10000> [pressure 0-1024]`, with x and y in the units of `move`. The native host tracks up to ten contacts and gates each like a click. A host that cannot make a touch screen (macOS, the sign-in screen, a multi-monitor Linux desktop) drops the lines. The `view` scope rejects touch like every other input. This is a backport of moonlight-web native touch (upstream pull request #70).
 
+### Windows window covers
+
+For Control and View Only streams, Windows capture covers protected Remote windows, including the host Settings window, with **Hidden during stream**. The host chooses which windows to protect.
+
 ### Output records
 
-Each stdout record starts with a big-endian uint32 payload length, then one byte (1 keyframe, 2 delta, 3 Opus, 4 selected display or 5 requested statistics), then data. The lengths include the type byte. Diagnostics go to stderr. Type 4 carries the actual display ID as a big-endian signed 32-bit integer after startup or a switch attempt, including fallback. The desktop relays the records over its authenticated dashboard connection.
+Each stdout record starts with a big-endian uint32 payload length, followed by a type byte and the data. The lengths include the type byte. Diagnostics go to stderr. Types 1–3 carry a video keyframe, video delta or Opus audio. Type 4 carries the actual display ID as a big-endian signed 32-bit integer after startup or a switch attempt, including fallback. Type 5 carries requested statistics.
+
+When the request asks for HDR or 4:4:4, type 6 reports the actual encoded color format before the first video frame and whenever it changes. Its single data byte is 0 for SDR 4:2:0, 1 for HDR 4:2:0, or 2 for SDR 4:4:4. The desktop relays the records over its authenticated dashboard connection.
+
+### Live quality tuning
+
+After startup the controller can write exactly `adapt <kbps> <fps> <scale>\n` to change the running stream without restarting the session: `kbps` is the target bitrate (500 to 250000, never above the bitrate the session started with), `fps` is the frame-rate cap (`0` for none, otherwise 5 to 240, never above the starting rate) and `scale` is the picture size as a percentage of the display (25 to 100, Windows only; other platforms ignore it). A malformed or out-of-range line is ignored and the previous values stay. A display switch keeps the last accepted values. Older engines ignore the line.
 
 ### Stream statistics (version 1)
 
-After startup the controller can write exactly `stats\n` to stdin in any access scope. Each request returns one **type 5** record containing a UTF-8 JSON object with no newline or terminator. Read records normally while waiting, since media may arrive first. Poll about once per second. Without a request the engine emits only types 1–4. Older engines ignore the command, so allow a missing response.
+After startup the controller can write exactly `stats\n` to stdin in any access scope. Each request returns one **type 5** record containing a UTF-8 JSON object with no newline or terminator. Read records normally while waiting, since media may arrive first. Poll about once per second. Older engines ignore the command, so allow a missing response.
 
 The desktop bridge currently reads the length, prepends the 16-byte stream ID to the payload and forwards it. To consume statistics locally, poll from the controller and handle type 5 before forwarding. The viewer input allowlist in `engine-client` does not need to change. The desktop's existing machine health report and the engine's one-shot codec probe are separate.
 
@@ -163,7 +173,6 @@ Input timing cannot establish whether the OS applied the input or the picture re
 
 - [docs/wiki](docs/wiki/Home.md): architecture, streaming path, build and CI, roadmap and benchmarks, trimmed from upstream's wiki to what this fork still contains.
 - [docs/design](docs/design/): design notes of the native capture and encode work.
-- [docs/upstream-review.md](docs/upstream-review.md): review of upstream changes against this fork.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Credits

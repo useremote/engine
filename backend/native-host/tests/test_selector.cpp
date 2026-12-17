@@ -614,6 +614,19 @@ void run_selector_tests()
         f = frameForDisplay({1920, 1080}, {2560, 1440}, screen);
         CHECK_EQ(f.width, 2560);
         CHECK_EQ(f.height, 1440);
+        // A size the viewer typed or picked is a size to keep: the dashboard
+        // sends it with the same policy, so a 1080p monitor asked for
+        // 2560x1440 streams 2560x1440 rather than quietly staying at 1080p.
+        f = frameForDisplay({1920, 1080}, {4096, 2304}, screen);
+        CHECK_EQ(f.width, 4096);
+        CHECK_EQ(f.height, 2304);
+        // A portrait display takes the size turned.
+        f = frameForDisplay({1080, 1920}, {1440, 2560}, screen);
+        CHECK_EQ(f.width, 1440);
+        CHECK_EQ(f.height, 2560);
+        f = frameForDisplay({1080, 1920}, {1440, 2560}, box);
+        CHECK_EQ(f.width, 1080);
+        CHECK_EQ(f.height, 1920);
         // The shape is still the display's, inside the screen: a 16:10 phone
         // of a 16:9 display gets 16:9 at the phone's width.
         f = frameForDisplay({1920, 1080}, {2560, 1600}, screen);

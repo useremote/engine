@@ -33,9 +33,12 @@ static bool report()
     caps.available = true;
     caps.gpus = {gpu(0, "Card \"A\"", {Codec::H264, Codec::Hevc}), gpu(1, "Basic", {}, false),
                  gpu(2, "Card \"A\"", {Codec::H264}), gpu(3, "Card \"A\"", {Codec::H264}, false)};
+    caps.gpus[0].supports10Bit = true;
+    caps.gpus[0].codecs10Bit = {Codec::Hevc};
+    caps.gpus[0].codecs444 = {Codec::Hevc};
     const std::string got = remote::gpuReport(caps, remote::codecName);
-    const std::string want = R"([{"name":"Card \"A\"","number":1,"codecs":["hevc","h264"]},)"
-                             R"({"name":"Card \"A\"","number":2,"codecs":["h264"]}])";
+    const std::string want = R"([{"name":"Card \"A\"","number":1,"codecs":["hevc","h264"],"hdrCodecs":["hevc"],"yuv444":["hevc"]},)"
+                             R"({"name":"Card \"A\"","number":2,"codecs":["h264"],"hdrCodecs":[],"yuv444":[]}])";
     if (got != want) {
         std::cerr << got << "\n";
         return false;

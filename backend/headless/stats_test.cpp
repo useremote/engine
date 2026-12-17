@@ -98,6 +98,6 @@ int main()
 {
     if (!counters()) return 1;
     if (!timing()) return 2;
-    for (auto access : {Access::View, Access::User, Access::Full})
+    for (auto access : {Access::View, Access::User, Access::Elevated, Access::Full})
         if (!protocol(access)) return 3;
 }

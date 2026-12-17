@@ -153,6 +153,14 @@ DisplayKind classifyConnectorName(const std::string& connector)
     return DisplayKind::External;
 }
 
+bool GpuInfo::supportsHdr(Codec codec) const
+{
+    if (codec == Codec::H264 || !supports10Bit) return false;
+    // Existing backends that expose a single 10-bit capability serve HEVC Main10.
+    return codecs10Bit.empty() ? codec == Codec::Hevc
+                               : std::find(codecs10Bit.begin(), codecs10Bit.end(), codec) != codecs10Bit.end();
+}
+
 bool GpuInfo::supports444(Codec codec) const
 {
     return std::find(codecs444.begin(), codecs444.end(), codec) != codecs444.end();

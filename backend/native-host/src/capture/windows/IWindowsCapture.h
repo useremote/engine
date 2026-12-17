@@ -156,6 +156,9 @@ public:
     /// mouse input at it. Valid only once start() has succeeded.
     virtual DesktopRect desktopRect() const = 0;
 
+    /// The monitor whose physical pixel bounds locate the capture cover.
+    virtual HMONITOR monitor() const { return nullptr; }
+
     /// The pointer as of the last acquire(), whatever that acquire returned.
     /// Updated on Ok and on PointerOnly alike.
     virtual const CursorState& cursor() const = 0;

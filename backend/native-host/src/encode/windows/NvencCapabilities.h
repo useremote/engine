@@ -29,7 +29,7 @@ struct NvencCaps
 {
     bool usable = false;
     std::vector<Codec> codecs; ///< best first, as the Selector expects
-    bool supports10Bit = false;
+    std::vector<Codec> codecs10Bit;
     /// The codecs whose encoder answered NV_ENC_CAPS_SUPPORT_YUV444_ENCODE —
     /// H.264 and HEVC on every card that has it, never AV1 (SDK 12).
     std::vector<Codec> codecs444;

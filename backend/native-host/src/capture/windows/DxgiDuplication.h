@@ -82,6 +82,7 @@ public:
     int turn() const override { return m_Turn; }
     DXGI_FORMAT format() const override { return m_Format; }
     DesktopRect desktopRect() const override { return m_DesktopRect; }
+    HMONITOR monitor() const override { return m_Monitor; }
     const CursorState& cursor() const override { return m_Cursor; }
     int cursorHotspotX() const override { return m_CursorHotspotX; }
     int cursorHotspotY() const override { return m_CursorHotspotY; }
@@ -165,6 +166,7 @@ private:
     int64_t m_RefreshPeriodNs = 0;
     DXGI_FORMAT m_Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     DesktopRect m_DesktopRect;
+    HMONITOR m_Monitor = nullptr;
 
     CursorState m_Cursor;
     /// The hotspot of the current shape, subtracted from DXGI's position to get

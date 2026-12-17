@@ -35,6 +35,7 @@ void run_win_text_keys_tests();
 void run_host_mute_tests();
 void run_evdev_keymap_tests();
 void run_pointer_clamp_tests();
+void run_pointer_bounds_tests();
 void run_recentre_detector_tests();
 void run_wheel_carry_tests();
 void run_pen_track_tests();
@@ -254,6 +255,7 @@ int main(int argc, char** argv)
     RUN(host_mute);
     RUN(evdev_keymap);
     RUN(pointer_clamp);
+    RUN(pointer_bounds);
     RUN(recentre_detector);
     RUN(wheel_carry);
     RUN(pen_track);
