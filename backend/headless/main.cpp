@@ -59,24 +59,27 @@ int main(int argc, char** argv)
     if (argc != 2) return 1;
 #endif
     std::string line, codec;
-    if (!std::getline(std::cin, line)) return 1;
+    if (remote::readLine(std::cin, line, remote::kSettingsLineLimit) != remote::LineResult::Read) return 1;
     std::istringstream settings(line);
     bool audio;
     std::string source;
     int pipeline;
-    if (!(settings >> cfg.width >> cfg.height >> cfg.fps >> cfg.bitrateKbps >> audio >>
-          cfg.captureCursor >> cfg.displayId >> codec >> cfg.hdr >> cfg.yuv444 >> cfg.muteHostAudio >>
-          source >> cfg.fitRequestedBox >> cfg.allowUpscale >> cfg.followDisplayShape >>
-          cfg.intraRefresh >> cfg.governorFloorPercent >> pipeline >>
-          cfg.encodeGpuId >> cfg.tuning.nvencPreset >> cfg.tuning.vplTargetUsage >>
-          cfg.tuning.vbvFrames >> cfg.tuning.dpbFrames >> cfg.tuning.vplWinBrcFrames >>
+    if (!remote::readFields(settings, cfg.width, cfg.height, cfg.fps, cfg.bitrateKbps, audio,
+          cfg.captureCursor, cfg.displayId, codec, cfg.hdr, cfg.yuv444, cfg.muteHostAudio,
+          source, cfg.fitRequestedBox, cfg.allowUpscale, cfg.followDisplayShape,
+          cfg.intraRefresh, cfg.governorFloorPercent, pipeline,
+          cfg.encodeGpuId, cfg.tuning.nvencPreset, cfg.tuning.vplTargetUsage,
+          cfg.tuning.vbvFrames, cfg.tuning.dpbFrames, cfg.tuning.vplWinBrcFrames,
           cfg.tuning.nvencMinQp) ||
         cfg.width < 0 || cfg.width > 8192 || cfg.height < 0 || cfg.height > 8192 ||
         cfg.fps < 0 || cfg.fps > 240 || cfg.bitrateKbps < 500 || cfg.bitrateKbps > 250000) return 1;
+    if (cfg.displayId < -1 || (codec != "h264" && codec != "hevc" && codec != "av1") ||
+        (pipeline != 0 && pipeline != 11 && pipeline != 12)) return 1;
     if (cfg.governorFloorPercent < 1 || cfg.governorFloorPercent > 100) return 1;
     cfg.videoPipeline = pipeline == 11 ? VideoPipeline::D3d11 :
                         pipeline == 12 ? VideoPipeline::D3d12 : VideoPipeline::Auto;
-    if (source != "focused" && source != "all" && source.rfind("app:", 0) != 0) return 1;
+    if (source != "focused" && source != "all" && (source.size() == 4 || source.rfind("app:", 0) != 0))
+        return 1;
     cfg.audioSource = parseAudioSource(source);
     const auto& t = cfg.tuning;
     if (cfg.encodeGpuId < -1 || cfg.encodeGpuId > 63 || t.nvencPreset < 0 || t.nvencPreset > 7 ||
@@ -86,7 +89,7 @@ int main(int argc, char** argv)
     // Two optional fields: the encoder GPU the owner chose, see gpu_choice.h.
     if (!(settings >> std::ws).eof()) {
         std::string gpuHex;
-        if (!(settings >> gpuHex >> cfg.encodeGpuNumber) || !remote::decodeGpuName(gpuHex, cfg.encodeGpuName) ||
+        if (!remote::readFields(settings, gpuHex, cfg.encodeGpuNumber) || !remote::decodeGpuName(gpuHex, cfg.encodeGpuName) ||
             cfg.encodeGpuNumber < 1 || cfg.encodeGpuNumber > 16) return 1;
     }
     if (!(settings >> std::ws).eof()) return 1;
@@ -115,7 +118,12 @@ int main(int argc, char** argv)
         const uint32_t id = static_cast<uint32_t>(display);
         const uint8_t bytes[] = {uint8_t(id >> 24), uint8_t(id >> 16), uint8_t(id >> 8), uint8_t(id)};
         packet(4, bytes, sizeof bytes);
-    }, [](const std::string&) { std::_Exit(3); }, [](const std::string& json) {
+    }, [](const std::string& reason) {
+        std::fprintf(stderr, "The stream stopped on the host. %s\n",
+                     reason.empty() ? "Try starting it again." : reason.c_str());
+        std::fflush(stderr);
+        std::_Exit(3);
+    }, [](const std::string& json) {
         packet(5, reinterpret_cast<const uint8_t*>(json.data()), json.size());
     }, cfg.bitrateKbps, cfg.fps);
 }

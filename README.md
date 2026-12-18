@@ -93,7 +93,9 @@ The only argument, argv[1], must be exactly `full`, `user`, `view` or `probe`, o
 
 ### Settings line
 
-The host writes one line of 25 space-separated fields: width, height, fps, kbps, audio, composite cursor, display ID, codec, HDR, 4:4:4, host mute, audio source, fit box, allow upscale, follow shape, intra refresh, governor floor percent, video pipeline (0, 11 or 12), GPU, NVENC preset, VPL usage, VBV frames, DPB frames, VPL window and minimum NVENC QP. Two optional fields may follow: the encoder GPU the owner chose, see [Encoder GPU choice](#encoder-gpu-choice). Audio takes `all`, `focused` or `app:filename.exe`. Flags are 0 or 1. Subsequent lines select a display, tune the running stream, request statistics or send an input command defined in [input.h](backend/headless/input.h). EOF ends the session.
+The host writes one line of 25 space-separated fields: width, height, fps, kbps, audio, composite cursor, display ID, codec (`h264`, `hevc` or `av1`), HDR, 4:4:4, host mute, audio source, fit box, allow upscale, follow shape, intra refresh, governor floor percent, video pipeline (0, 11 or 12), GPU, NVENC preset, VPL usage, VBV frames, DPB frames, VPL window and minimum NVENC QP. Two optional fields may follow: the encoder GPU the owner chose, see [Encoder GPU choice](#encoder-gpu-choice). Audio takes `all`, `focused` or `app:filename.exe`. Flags are 0 or 1. The settings line is limited to 1,024 bytes before the newline.
+
+Subsequent lines select a display, tune the running stream, request statistics or send an input command defined in [input.h](backend/headless/input.h). Commands are limited to 64 bytes before the newline. The engine ignores malformed, oversized and incomplete commands. The host can end capture with `stop\n` or by closing stdin.
 
 ### Exit codes
 
@@ -102,7 +104,7 @@ The host writes one line of 25 space-separated fields: width, height, fps, kbps,
 | 0 | Normal end, or a successful probe. |
 | 1 | Bad argument or bad settings line. |
 | 2 | Startup or output failure. A probe on a machine without the native engine also exits 2 after writing a line with no codecs. |
-| 3 | The live session ended on its own. |
+| 3 | The live session ended on its own. The engine writes the reason to stderr. |
 
 ### Codec probe
 

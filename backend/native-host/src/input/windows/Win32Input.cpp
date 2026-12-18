@@ -936,7 +936,7 @@ bool Win32Input::start(std::string& error)
         WinKeyLayout::of(foregroundLayout(window));
     }
 
-    m_Follow = platform::runningAsSystem();
+    m_Follow = !m_DesktopGate && platform::runningAsSystem();
     // The host's pen, before the follower starts (it repeats the pen's frames
     // for a SYSTEM worker) and before m_Started. Not on the sign-in screen,
     // which takes keyboard and mouse only.
@@ -1209,10 +1209,8 @@ void Win32Input::releaseHeldForGate()
     // Key-ups for what went down on the user's desktop, where the lock screen
     // is now (or, on the secure desktop, refused by Windows, which dropped
     // that state with the switch). Pads centred and left plugged in: the
-    // viewer's next report moves them once the gate opens again. A SYSTEM
-    // worker would have to do this on its follower, standing on the desktop;
-    // a stream with this gate never runs as one (StreamWorkerHost).
-    if (m_Follow) return;
+    // viewer's next report moves them once the gate opens again. A gated
+    // session never starts a desktop follower, even when running as SYSTEM.
     releaseAll("as the desktop gate closed");
     if (m_Gamepad) m_Gamepad->centreAll();
 }

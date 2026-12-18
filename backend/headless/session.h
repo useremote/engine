@@ -5,6 +5,7 @@
 #include <atomic>
 #include <charconv>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -12,7 +13,7 @@
 namespace remote {
 inline std::optional<int> displayCommand(const std::string& line)
 {
-    if (line.size() > 64 || line.compare(0, 8, "display ") != 0) return {};
+    if (line.size() > kCommandLineLimit || line.compare(0, 8, "display ") != 0) return {};
     if (line == "display -1") return -1;
     if (line.size() == 8 || line[8] == '-') return {};
     int id;
@@ -90,6 +91,7 @@ int runSession(Access access, int initial, Create create, std::istream& commands
     // session's callback is muted before runSession stops it on purpose, so
     // only an end of the live session reaches ended().
     auto open = [&](int id, Stopping& stopping) {
+        error.clear();
         stopping = std::make_shared<std::atomic<bool>>(false);
         return create(id, error, [stopping, ended](const std::string& reason) {
             if (!stopping->load()) ended(reason);
@@ -98,15 +100,23 @@ int runSession(Access access, int initial, Create create, std::istream& commands
     Stopping stopping;
     auto session = open(initial, stopping);
     if (!session || !session->start(error)) {
-        errors << error << '\n';
         stopping->store(true);
+        errors << (error.empty() ? "The stream could not start. Check that the host display is awake." : error)
+               << '\n';
         return 2;
     }
     selected(session->info().displayId);
     // What the viewer last asked for, laid over each session the display switch starts.
     std::optional<Adapt> adapted;
     auto restore = [&] { if (adapted) applyAdapt(*session, *adapted, 0); };
-    while (std::getline(commands, line)) {
+    for (;;) {
+        const auto result = readLine(commands, line, kCommandLineLimit);
+        if (result == LineResult::End) break;
+        if (result == LineResult::TooLong) {
+            commands.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            continue;
+        }
+        if (line == "stop") break;
         if (const auto change = adaptCommand(line, maxKbps, maxFps)) {
             adapted = change;
             restore();
@@ -138,13 +148,13 @@ int runSession(Access access, int initial, Create create, std::istream& commands
             session = std::move(replacement);
             stopping = next;
             if (!session->start(error)) {
-                errors << error << '\n';
                 stopping->store(true);
+                errors << (error.empty() ? "The selected display could not start streaming." : error) << '\n';
                 session.reset();
                 session = open(previous, stopping);
                 if (!session || !session->start(error)) {
-                    errors << error << '\n';
                     stopping->store(true);
+                    errors << (error.empty() ? "The previous display could not restart streaming." : error) << '\n';
                     return 2;
                 }
             }

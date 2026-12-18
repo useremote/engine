@@ -660,6 +660,8 @@ public:
                 m_Audio = std::move(audio);
                 m_Info.audio = true;
             } else {
+                m_HostMute.release();
+                m_Info.hostMuted = false;
                 log::warning("[native] audio unavailable, streaming silent: " + audioError);
             }
         }

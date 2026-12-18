@@ -2,6 +2,7 @@
 #include "session.h"
 #include "probe.h"
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <vector>
 using namespace remote;
@@ -81,7 +82,42 @@ static bool unrecoverable()
     if (runSession(Access::Full, 0, create, commands, errors, [](int id) { selected.push_back(id); },
                    [](const std::string&) { ++ended; }, [](const std::string&) {}) != 2)
         return false;
-    return selected == std::vector<int>{0} && !ended && trace == std::vector<int>{0, 100, 3, 200, 103, 0, 100};
+    return selected == std::vector<int>{0} && !ended &&
+           trace == std::vector<int>{0, 100, 3, 200, 103, 0, 100} &&
+           errors.str() == "The selected display could not start streaming.\n"
+                           "The previous display could not restart streaming.\n";
+}
+
+static bool commandBoundaries()
+{
+    std::vector<int> trace;
+    auto create = [&](int id, std::string&, std::function<void(const std::string&)> ended) {
+        trace.push_back(id);
+        return std::make_unique<FakeSession>(FakeSession{id, trace, std::move(ended)});
+    };
+    for (const auto& input : {
+             "down 65" + std::string(65536, ' ') + "down 66\ndown 67\nstop\ndown 68\n",
+             std::string("down 67\ndown 68"), // EOF in a partial command.
+         }) {
+        std::istringstream commands(input);
+        std::ostringstream errors;
+        trace.clear();
+        if (runSession(Access::User, 0, create, commands, errors, [](int) {},
+                       [](const std::string&) {}, [](const std::string&) {})) return false;
+        if (trace != std::vector<int>{0, 100, 300, 200}) {
+            std::cerr << "Unexpected command trace:";
+            for (const int step : trace) std::cerr << ' ' << step;
+            std::cerr << '\n';
+            return false;
+        }
+    }
+    std::istringstream settings(std::string(kSettingsLineLimit + 2, 'x'));
+    std::string line;
+    if (readLine(settings, line, kSettingsLineLimit) != LineResult::TooLong ||
+        line.size() != kSettingsLineLimit || settings.peek() != 'x') return false;
+    std::istringstream exact(std::string(kCommandLineLimit, 'x') + "\n");
+    return readLine(exact, line, kCommandLineLimit) == LineResult::Read &&
+           line.size() == kCommandLineLimit;
 }
 
 // The codec report follows the Selector: each display's own GPU when it
@@ -209,7 +245,8 @@ int main()
         if (decode(Access::View, line, e) || !decode(Access::User, line, e) || !decode(Access::Elevated, line, e) || !decode(Access::Full, line, e)) return 1;
     if (!decode(Access::Full, "attention", e) || !decode(Access::Elevated, "attention", e) || decode(Access::User, "attention", e) ||
         decode(Access::View, "attention", e)) return 2;
-    for (const auto line : {"down 300", "move -1 1", "press 6", "down 13\nattention", "config full", "wheel 5000"})
+    for (const auto line : {"down 300", "move -1 1", "press 6", "down 13\nattention", "config full", "wheel 5000",
+                            "move 1+2", "relative 1-2", "touch down 0 1+2"})
         if (decode(Access::Full, line, e)) return 3;
     for (const auto line : {"display", "display ", "display -2", "display +1", "display 2.5",
                             "display 2147483648", "display 1 down 65", "display 0\nattention"})
@@ -239,4 +276,5 @@ int main()
     if (decode(Access::Full, "touch down 0 0 0" + std::string(49, ' '), e)) return 13;
     for (auto access : {Access::View, Access::User, Access::Elevated, Access::Full})
         if (!touches(access)) return 14;
+    if (!commandBoundaries()) return 15;
 }
