@@ -74,6 +74,14 @@ auto applyAdapt(S& session, const Adapt& a, int)
 template<class S>
 void applyAdapt(S&, const Adapt&, long) {}
 
+// "keyframe": someone joined a stream that is already running and has nothing to
+// decode against. The encoder sends no periodic keyframes, so without this a joiner
+// would wait for the next one indefinitely. A still screen sends one too.
+template<class S>
+auto askKeyframe(S& session, int) -> decltype(session.requestKeyframe(), void()) { session.requestKeyframe(); }
+template<class S>
+void askKeyframe(S&, long) {}
+
 // One stdin reader owns the session. Only the display changes; the factory
 // retains the trusted settings, access policy and packet callbacks.
 // create(id, error, onEnded) returns a session that has not started, with
@@ -120,6 +128,10 @@ int runSession(Access access, int initial, Create create, std::istream& commands
         if (const auto change = adaptCommand(line, maxKbps, maxFps)) {
             adapted = change;
             restore();
+            continue;
+        }
+        if (line == "keyframe") {
+            askKeyframe(*session, 0);
             continue;
         }
         if (line == "stats") {

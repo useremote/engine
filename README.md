@@ -142,6 +142,8 @@ When the request asks for HDR or 4:4:4, type 6 reports the actual encoded color 
 
 After startup the controller can write exactly `adapt <kbps> <fps> <scale>\n` to change the running stream without restarting the session: `kbps` is the target bitrate (500 to 250000, never above the bitrate the session started with), `fps` is the frame-rate cap (`0` for none, otherwise 5 to 240, never above the starting rate) and `scale` is the picture size as a percentage of the display (25 to 100, Windows only; other platforms ignore it). A malformed or out-of-range line is ignored and the previous values stay. A display switch keeps the last accepted values. Older engines ignore the line.
 
+The controller can write exactly `keyframe\n` when another viewer joins the running stream. The next frame is then a keyframe, also on a still screen. The engine sends no periodic keyframes. It does not limit how often it is asked, so the controller must. Older engines ignore the line.
+
 ### Stream statistics (version 1)
 
 After startup the controller can write exactly `stats\n` to stdin in any access scope. Each request returns one **type 5** record containing a UTF-8 JSON object with no newline or terminator. Read records normally while waiting, since media may arrive first. Poll about once per second. Older engines ignore the command, so allow a missing response.

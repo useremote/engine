@@ -206,6 +206,7 @@ struct TuningSession {
     void setTargetBitrate(int kbps) { trace.push_back("kbps " + std::to_string(kbps)); }
     void setClientFpsCap(int fps) { trace.push_back("fps " + std::to_string(fps)); }
     void setClientScale(int percent) { trace.push_back("scale " + std::to_string(percent)); }
+    void requestKeyframe() { trace.push_back("keyframe"); }
 };
 
 static bool tuning(Access access)
@@ -228,11 +229,11 @@ static bool tuning(Access access)
         trace.push_back("open " + std::to_string(id));
         return std::make_unique<TuningSession>(TuningSession{trace, id});
     };
-    std::istringstream commands("adapt 6000 30 50\nadapt 1 2 3\ndown 65\ndisplay 1\nadapt 20000 0 100\n");
+    std::istringstream commands("adapt 6000 30 50\nadapt 1 2 3\nkeyframe\nkeyframe 1\ndown 65\ndisplay 1\nadapt 20000 0 100\n");
     std::ostringstream errors;
     if (runSession(access, 0, create, commands, errors, [](int) {}, [](const std::string&) {},
                    [](const std::string&) {}, 20000, 60)) return false;
-    std::vector<std::string> expected{"open 0", "kbps 6000", "fps 30", "scale 50"};
+    std::vector<std::string> expected{"open 0", "kbps 6000", "fps 30", "scale 50", "keyframe"};
     if (access != Access::View) expected.push_back("input");
     expected.insert(expected.end(), {"open 1", "kbps 6000", "fps 30", "scale 50", "kbps 20000", "fps 0", "scale 100"});
     return trace == expected;
