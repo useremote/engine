@@ -124,6 +124,8 @@ struct GpuInfo
     /// True when the encoder can produce 10-bit output (HEVC Main10 / AV1
     /// 10-bit), which is what HDR requires.
     bool supports10Bit = false;
+    std::vector<Codec> codecs10Bit;
+    bool supportsHdr(Codec codec) const;
 
     /// The subset of `codecs` whose encoder can do 4:4:4 chroma. Per codec, not
     /// per GPU: NVENC does 4:4:4 in H.264 and HEVC but not in AV1 (SDK 12), so

@@ -20,15 +20,19 @@
 #include "../../capture/windows/IWindowsCapture.h"
 #include "../IInputSink.h"
 #include "../PenTrack.h"
+#include "../PointerBounds.h"
 #include "../RecentreDetector.h"
+#include "../TouchTrack.h"
 #include "../SystemKeyboard.h"
 #include "../SystemMouse.h"
 #include "../VirtualHid.h"
 #include "../../core/ClickTrace.h"
 #include "../../core/DesktopGate.h"
 #include "VigemGamepad.h"
+#include "WinTouchTally.h"
 #include "WinTextKeys.h"
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -43,6 +47,7 @@
 namespace mw::native::input {
 
 class WinPen;
+class WinTouch;
 
 /// Keyboard and mouse injection through SendInput.
 ///
@@ -88,6 +93,8 @@ public:
     void inject(const InputEvent& event) override;
     void setDisplayRect(int left, int top, int right, int bottom) override;
     void setAllowElevated(bool allow) override;
+    void setProtectedWindowProcess(uint32_t process) { m_ProtectedWindowProcess = process; }
+    void setProtectedDisplay(const capture::DesktopRect& display);
     void setDesktopGate(std::shared_ptr<DesktopGate> gate) override;
     void releaseForGate() override;
     void setGateCallback(InputGateCallback callback) override;
@@ -116,7 +123,18 @@ public:
     /// later, out of the sign-in screen.
     bool takesPen() override;
 
+    /// Whether start() made the host's touch screen (WinTouch.h): Windows 8
+    /// and later, out of the sign-in screen.
+    bool takesTouch() override;
+
 private:
+    bool protectedPoint(int64_t x, int64_t y) const;
+    bool protectedMousePosition(int64_t x, int64_t y) const;
+    const capture::DesktopRect& syntheticDisplay() const;
+    uint32_t m_ProtectedWindowProcess = 0;
+    capture::DesktopRect m_ProtectedDisplay;
+    bool m_ProtectedAim = false;
+
     /// The body of releaseBlock, on its own thread — see the .cpp.
     void runRelease(void* blockerWindow);
 
@@ -157,6 +175,9 @@ private:
     /// Warp the pointer to the nearest point of the captured display if it is
     /// on another screen. A relative move applied from there is visible.
     void bringCursorOntoDisplay();
+    /// After a relative move: take the pointer back if the move carried it off the display.
+    void keepCursorOnDisplay();
+    PointerBounds pointerBounds() const;
     /// A client position — placed as such, or, once a game is found to be
     /// re-centring the pointer, applied as the delta from the previous one.
     /// See RecentreDetector.
@@ -186,8 +207,39 @@ private:
     std::unique_ptr<WinPen> m_Pen;
     PenTrack m_PenTrack;
     /// For a SYSTEM worker: whether the follower stands on the user's own
-    /// desktop. Follower-thread only, like the rest of the pen.
+    /// desktop. Follower-thread only, like the rest of the pen and of the
+    /// touch screen, which reads it too.
     bool m_PenDesktopOk = true;
+
+    // ── The host's touch screen ─────────────────────────────────────────────
+    //
+    // The process's touch injection (WinTouch.h, issue #70), opened in start()
+    // and let go in stop(), as the pen. A touch event goes through TouchTrack
+    // (../TouchTrack.h): refused whole out of range, then gated like a click
+    // at every event, for each finger that goes down or moves, on the window
+    // at the pixel it is injected at. One finger over an elevated window this
+    // viewer may not reach, or a desktop other than the user's, cancels every
+    // contact, and each stays dead until the page lifts it. A finger with no
+    // pixel on the display is dropped, never moved to an edge.
+
+    /// One touch event: the gate, then the frame TouchTrack lets through.
+    void injectTouch(const InputEvent& event);
+    /// Cancels every contact; for releaseAll, a desktop switch and a display
+    /// change. On the thread that injects.
+    void releaseTouch();
+    /// A display change: the contacts cancelled on the thread that injects,
+    /// now or, for a SYSTEM worker, by its follower at its next round.
+    void cancelTouchForDisplay();
+
+    std::unique_ptr<WinTouch> m_Touch;
+    TouchTrack m_TouchTrack;
+    /// Set by cancelTouchForDisplay() for the follower, which takes it.
+    std::atomic<bool> m_TouchCancelDue{false};
+    /// Fingers and frames dropped for want of a pixel on the display, for
+    /// the let-go line.
+    std::atomic<uint64_t> m_TouchDropped{0};
+    /// What became of the rest, in counts, for the let-go line too.
+    WinTouchTally m_TouchTally;
 
     // ── The host's own mouse ────────────────────────────────────────────────
     //
@@ -375,8 +427,14 @@ private:
 
     StandingCache m_Focused;     ///< the foreground window — keyboard's target
     StandingCache m_UnderCursor; ///< the window under the pointer — a click's
+    /// The window under each finger, one cache per contact id: fingers over
+    /// different windows would otherwise ask for each window's standing at
+    /// every event. A cache only saves the asking: every finger is still
+    /// gated, and one refused cancels them all (TouchTrack).
+    std::array<StandingCache, InputEvent::kTouchContacts> m_UnderTouch{};
     /// Set before start() and by setAllowElevated(); read by the input thread
-    /// and by the pen's repeat on its own (WinPen's gate check).
+    /// and by the pen's and the touch screen's repeats on their own (their
+    /// gate checks).
     std::atomic<bool> m_AllowElevated{true};
     /// SessionConfig::defaultDesktopOnly's gate, shared with the session's
     /// pictures and its watcher (core/DesktopGate.h); null for every other

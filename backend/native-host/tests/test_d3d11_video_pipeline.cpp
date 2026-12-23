@@ -5,6 +5,7 @@
 #include "native_test_framework.h"
 
 #if defined(_WIN32)
+#include "capture/windows/RemoteWindowCover.h"
 #include "convert/windows/ColorConvert.h"
 #include "platform/windows/video/D3d11VideoPipeline.h"
 
@@ -59,6 +60,58 @@ private:
     capture::CursorState m_Cursor;
 };
 
+void checkRemoteWindowCover(ID3D11Device* device, ID3D11DeviceContext* context)
+{
+    SECTION("Remote window cover and label on an offscreen D3D11 texture");
+    constexpr int width = 256;
+    constexpr int height = 96;
+    const std::vector<uint32_t> pixels(width * height, 0xff332211);
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    const D3D11_SUBRESOURCE_DATA seed{pixels.data(), width * 4, 0};
+    ComPtr<ID3D11Texture2D> source;
+    CHECK(SUCCEEDED(device->CreateTexture2D(&desc, &seed, &source)));
+    if (!source) return;
+
+    FakeCapture capture(device, context, width, height);
+    capture::RemoteWindowCover cover;
+    ID3D11Texture2D* picture = source.Get();
+    std::string error;
+    CHECK(cover.apply(0, capture, picture, error));
+    CHECK(picture == source.Get());
+    CHECK(cover.paint(capture, capture.desktopRect(), {{10, 10, 240, 80}}, picture, error));
+    CHECK(picture != source.Get());
+    if (picture == source.Get()) return;
+
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> staging;
+    CHECK(SUCCEEDED(device->CreateTexture2D(&desc, nullptr, &staging)));
+    if (!staging) return;
+    context->CopyResource(staging.Get(), picture);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    const HRESULT status = context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped);
+    CHECK(SUCCEEDED(status));
+    if (FAILED(status)) return;
+    const auto pixel = [&](int x, int y) {
+        const auto* row = static_cast<const uint8_t*>(mapped.pData) + y * mapped.RowPitch;
+        return reinterpret_cast<const uint32_t*>(row)[x];
+    };
+    CHECK_EQ(pixel(9, 10), 0xff332211u);
+    CHECK_EQ(pixel(10, 10), 0xff1c1c1cu);
+    CHECK_EQ(pixel(239, 79), 0xff1c1c1cu);
+    CHECK_EQ(pixel(240, 79), 0xff332211u);
+    int labelPixels = 0;
+    for (int y = 31; y < 59; ++y)
+        for (int x = 37; x < 213; ++x)
+            if ((pixel(x, y) & 0xff) > 160) ++labelPixels;
+    CHECK(labelPixels > 100);
+    context->Unmap(staging.Get(), 0);
+}
+
 } // namespace
 #endif
 
@@ -82,6 +135,7 @@ void run_d3d11_video_pipeline_tests()
         std::fprintf(stderr, "  no WARP device here — skipped\n");
         return;
     }
+    checkRemoteWindowCover(device.Get(), context.Get());
 
     constexpr int kW = 64;
     constexpr int kH = 64;

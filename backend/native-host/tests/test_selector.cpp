@@ -83,6 +83,10 @@ void run_selector_tests()
         CHECK_EQ(sel.gpu->id, 0); // the iGPU that drives this panel
         CHECK_EQ(sel.encoder, EncoderApi::Vpl);
         CHECK(!sel.crossGpuCopy);
+
+        cfg.displayId = 42;
+        CHECK(!select(caps, cfg, sel, err));
+        CHECK(err.find("Wake or reconnect it") != std::string::npos);
     }
 
     // ── The other display gets its own GPU, and the better codec with it ─────
@@ -614,6 +618,19 @@ void run_selector_tests()
         f = frameForDisplay({1920, 1080}, {2560, 1440}, screen);
         CHECK_EQ(f.width, 2560);
         CHECK_EQ(f.height, 1440);
+        // A size the viewer typed or picked is a size to keep: the dashboard
+        // sends it with the same policy, so a 1080p monitor asked for
+        // 2560x1440 streams 2560x1440 rather than quietly staying at 1080p.
+        f = frameForDisplay({1920, 1080}, {4096, 2304}, screen);
+        CHECK_EQ(f.width, 4096);
+        CHECK_EQ(f.height, 2304);
+        // A portrait display takes the size turned.
+        f = frameForDisplay({1080, 1920}, {1440, 2560}, screen);
+        CHECK_EQ(f.width, 1440);
+        CHECK_EQ(f.height, 2560);
+        f = frameForDisplay({1080, 1920}, {1440, 2560}, box);
+        CHECK_EQ(f.width, 1080);
+        CHECK_EQ(f.height, 1920);
         // The shape is still the display's, inside the screen: a 16:10 phone
         // of a 16:9 display gets 16:9 at the phone's width.
         f = frameForDisplay({1920, 1080}, {2560, 1600}, screen);
@@ -871,6 +888,161 @@ void run_selector_tests()
         CHECK(select(caps, cfg, sel, err));
         CHECK_EQ(sel.gpu->id, 0);
         CHECK(!sel.crossGpuCopy);
+    }
+
+    SECTION("Selector — the owner may choose the encoder's GPU on the card");
+
+    // ── Chosen by name: honoured, and the copy is declared ──────────────────
+    {
+        const Capabilities caps = hybridMachine();
+        SessionConfig cfg;
+        cfg.displayId = 0;
+        cfg.encodeGpuName = "NVIDIA GeForce RTX 4070";
+        cfg.clientCodecs = {Codec::Av1, Codec::Hevc, Codec::H264};
+
+        Selection sel;
+        std::string err;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 1);
+        CHECK_EQ(sel.codec, Codec::Av1);
+        CHECK(sel.crossGpuCopy);
+    }
+
+    // ── The display's own GPU chosen: no copy ───────────────────────────────
+    {
+        const Capabilities caps = hybridMachine();
+        SessionConfig cfg;
+        cfg.displayId = 1;
+        cfg.encodeGpuName = "NVIDIA GeForce RTX 4070";
+        cfg.clientCodecs = {Codec::Hevc};
+
+        Selection sel;
+        std::string err;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 1);
+        CHECK(!sel.crossGpuCopy);
+    }
+
+    // ── Two GPUs of one name: the rank picks one ────────────────────────────
+    {
+        Capabilities caps = hybridMachine();
+        caps.gpus.push_back(makeGpu(2, "NVIDIA GeForce RTX 4070", {EncoderApi::Nvenc},
+                                    {Codec::Hevc, Codec::H264}, true));
+        caps.displays.push_back(makeDisplay(2, 2, 2560, 1440, 60000, false, false));
+        SessionConfig cfg;
+        cfg.displayId = 1;
+        cfg.encodeGpuName = "NVIDIA GeForce RTX 4070";
+        cfg.encodeGpuNumber = 2;
+        cfg.clientCodecs = {Codec::Hevc};
+
+        Selection sel;
+        std::string err;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 2);
+        CHECK(sel.crossGpuCopy);
+
+        cfg.displayId = 2;
+        cfg.encodeGpuNumber = 1;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 1);
+        CHECK(sel.crossGpuCopy);
+    }
+
+    // ── A GPU that is gone means Auto, never an error ───────────────────────
+    {
+        const Capabilities caps = hybridMachine();
+        SessionConfig cfg;
+        cfg.displayId = 0;
+        cfg.encodeGpuName = "A GPU this machine no longer has";
+        cfg.clientCodecs = {Codec::Hevc};
+
+        Selection sel;
+        std::string err;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 0);
+        CHECK(!sel.crossGpuCopy);
+    }
+
+    // ── A rank past the namesakes means Auto too ────────────────────────────
+    {
+        const Capabilities caps = hybridMachine();
+        SessionConfig cfg;
+        cfg.displayId = 0;
+        cfg.encodeGpuName = "NVIDIA GeForce RTX 4070";
+        cfg.encodeGpuNumber = 2;
+        cfg.clientCodecs = {Codec::Hevc};
+
+        Selection sel;
+        std::string err;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 0);
+        CHECK(!sel.crossGpuCopy);
+    }
+
+    // ── A GPU that no longer encodes means Auto, where the bench errs ───────
+    {
+        Capabilities caps = hybridMachine();
+        caps.gpus[0].encoders.clear();
+        caps.gpus[0].codecs.clear();
+        SessionConfig cfg;
+        cfg.displayId = 1;
+        cfg.encodeGpuName = "Intel Arc iGPU";
+        cfg.clientCodecs = {Codec::H264};
+
+        Selection sel;
+        std::string err;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 1);
+        CHECK(!sel.crossGpuCopy);
+    }
+
+    // ── A GPU with no codec the client decodes means Auto ───────────────────
+    // The iGPU makes no AV1; the client takes nothing else; the display's own
+    // GPU does.
+    {
+        const Capabilities caps = hybridMachine();
+        SessionConfig cfg;
+        cfg.displayId = 1;
+        cfg.encodeGpuName = "Intel Arc iGPU";
+        cfg.clientCodecs = {Codec::Av1};
+
+        Selection sel;
+        std::string err;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 1);
+        CHECK_EQ(sel.codec, Codec::Av1);
+        CHECK(!sel.crossGpuCopy);
+    }
+
+    // ── The bench's choice wins over the card's ─────────────────────────────
+    {
+        const Capabilities caps = hybridMachine();
+        SessionConfig cfg;
+        cfg.displayId = 1;
+        cfg.encodeGpuId = 0;
+        cfg.encodeGpuName = "NVIDIA GeForce RTX 4070";
+        cfg.clientCodecs = {Codec::Hevc};
+
+        Selection sel;
+        std::string err;
+        CHECK(select(caps, cfg, sel, err));
+        CHECK_EQ(sel.gpu->id, 0);
+        CHECK(sel.crossGpuCopy);
+    }
+
+    // ── And the bench's refusal stays a refusal with a card choice set ──────
+    {
+        const Capabilities caps = hybridMachine();
+        SessionConfig cfg;
+        cfg.displayId = 0;
+        cfg.encodeGpuId = 7;
+        cfg.encodeGpuName = "NVIDIA GeForce RTX 4070";
+        cfg.clientCodecs = {Codec::H264};
+
+        Selection sel;
+        std::string err;
+        CHECK(!select(caps, cfg, sel, err));
+        CHECK(!err.empty());
     }
 
     SECTION("Selector — the fallback encoder tier");

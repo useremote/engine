@@ -18,6 +18,7 @@
 #include "native_test_framework.h"
 
 #include "capture/windows/DisplayRotation.h"
+#include "capture/windows/RemoteWindowRegion.h"
 
 #include <vector>
 
@@ -53,6 +54,28 @@ Size oriented(int width, int height, int rotation, int gdiWidth, int gdiHeight)
 
 void run_display_rotation_tests()
 {
+    SECTION("Capture cover and input bounds on a secondary display");
+    const DesktopRect display{-100, 40, 0, 100};
+    const DesktopRect window{-120, 50, -70, 70};
+    const auto upright = textureRegion(window, display, 0);
+    CHECK_EQ(upright.left, 0);
+    CHECK_EQ(upright.top, 10);
+    CHECK_EQ(upright.right, 30);
+    CHECK_EQ(upright.bottom, 30);
+    const auto turned = textureRegion(window, display, 1);
+    CHECK_EQ(turned.left, 10);
+    CHECK_EQ(turned.top, 70);
+    CHECK_EQ(turned.right, 30);
+    CHECK_EQ(turned.bottom, 100);
+    CHECK(!textureRegion({0, 40, 40, 60}, display, 3).valid());
+    const std::vector<DesktopRect> protectedRects{window, {-50, 65, -20, 88}};
+    CHECK(insideProtectedWindow(protectedRects, -120, 50));
+    CHECK(insideProtectedWindow(protectedRects, -71, 69));
+    CHECK(insideProtectedWindow(protectedRects, -30, 80));
+    CHECK(!insideProtectedWindow(protectedRects, -70, 69));
+    CHECK(!insideProtectedWindow(protectedRects, -71, 70));
+    CHECK(!insideProtectedWindow({}, -71, 69));
+
     SECTION("Display rotation — the desktop's orientation, not the panel's");
 
     CHECK_EQ(rotationDegrees(kUnspecified), 0);

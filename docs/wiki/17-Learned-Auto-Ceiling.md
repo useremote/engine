@@ -4,6 +4,8 @@
 
 # 17. Learned Auto Ceiling — how many pixels a second Auto asks of each machine
 
+> **Remote Engine note.** This chapter describes upstream's browser-side learned ceiling, its storage, journal and switch. The fork has no browser client or server settings, so it is kept as reference only; the retained rules are in `backend/headless/AutoBitrate.js`.
+
 When the resolution or the frame rate is left on **Auto**, the client asks for no more than a number of pixels a second. Until v0.4.2 that number was one budget for every machine, `PIXEL_RATE_BUDGET` in `frontend/js/util/StreamResolution.js`: 250 million, 1920×1080 at 120 fps. It protects an Intel N95, and costs a PC with a dedicated GPU, which could stream 4K at 120 fps.
 
 Since v0.4.2 each browser **learns its own ceiling**, one rung at a time, by holding streams that really moved. A stream that does not hold costs a rung. The browser's own answer (`MediaCapabilities.decodingInfo`) stays as a guard on every launch.
@@ -17,7 +19,7 @@ Since v0.4.2 each browser **learns its own ceiling**, one rung at a time, by hol
 
 ## 17.1 Who learns
 
-- **The native host only.** Sunshine, Apollo and Wolf cannot report their display's size and stream at most 1080p (see `stream_resolution` in [Settings Reference](07-Settings-Reference.md)), so there is nothing to climb to.
+- **The native host only.** Sunshine, Apollo and Wolf cannot report their display's size and stream at most 1080p (see `stream_resolution` in upstream's Settings Reference), so there is nothing to climb to.
 - **Only what Auto chose.** A launch where the viewer named both the resolution and the frame rate proves nothing and is not limited by the ceiling.
 - **Per device:**
 

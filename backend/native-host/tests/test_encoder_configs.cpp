@@ -5,6 +5,7 @@
 #include "native_test_framework.h"
 
 #if defined(_WIN32)
+#include "convert/windows/ColorConvert.h"
 #include "encode/ConfigFingerprint.h"
 #include "encode/windows/AmfEncoder.h"
 #include "encode/windows/NvencEncoder.h"
@@ -27,9 +28,9 @@
 #include <cstdio>
 
 // Every hardware encoder this machine has, opened under a matrix of settings —
-// codecs, HDR, 4:4:4, intra-refresh, the bench's keys — with nothing captured
-// and nothing encoded: what is checked is the configuration each one hands its
-// driver, through its fingerprint (encode/ConfigFingerprint.h).
+// codecs, HDR, 4:4:4, intra-refresh, the bench's keys — without desktop capture.
+// Compare the configuration each encoder hands its driver, and encode an
+// offscreen keyframe through the two advanced HEVC color paths.
 //
 // The lines this prints are the proof of an extraction that must not change a
 // setting (plan pipeline-video-d3d12-v2, C7.1 and C7.3): the same lines before
@@ -115,8 +116,8 @@ std::vector<Row> matrixFor(const GpuInfo& gpu, EncoderApi api)
         add("vbv=2", [](Row& r) { r.tuning.vbvFrames = 2; });
         add("dpb=1", [](Row& r) { r.tuning.dpbFrames = 1; });
         if (api == EncoderApi::Nvenc) {
-            if (gpu.supports10Bit && codec != Codec::H264) add("hdr", [](Row& r) { r.hdr = true; });
-            if (has(gpu.codecs444, codec)) add("4:4:4", [](Row& r) { r.yuv444 = true; });
+            if (gpu.supportsHdr(codec)) add("hdr", [](Row& r) { r.hdr = true; r.required = true; });
+            if (gpu.supports444(codec)) add("4:4:4", [](Row& r) { r.yuv444 = true; r.required = true; });
             add("preset=4", [](Row& r) { r.tuning.nvencPreset = 4; });
             add("tuning=ll", [](Row& r) { r.tuning.nvencTuning = EncoderTuning::Latency::Low; });
             add("multipass=off",
@@ -147,6 +148,43 @@ std::vector<Row> matrixFor(const GpuInfo& gpu, EncoderApi api)
     return rows;
 }
 
+/// Encode a generated texture through the same conversion path as a captured desktop.
+bool encodeColorFrame(encode::NvencEncoder& encoder, ID3D11Device* device, const Row& row,
+                      std::string& error)
+{
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = row.width;
+    desc.Height = row.height;
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = row.hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    const unsigned pitch = desc.Width * (row.hdr ? 8u : 4u);
+    const std::vector<uint16_t> pixels(pitch * desc.Height / sizeof(uint16_t), 0x3400);
+    const D3D11_SUBRESOURCE_DATA initial{pixels.data(), pitch, 0};
+    ComPtr<ID3D11Texture2D> source;
+    if (FAILED(device->CreateTexture2D(&desc, &initial, &source))) {
+        error = "could not create the test picture";
+        return false;
+    }
+    convert::ColorConvert converter;
+    const auto chroma = row.yuv444 ? convert::ColorConvert::Chroma::C444
+                                   : convert::ColorConvert::Chroma::C420;
+    if (!converter.init(device, desc.Format, desc.Width, desc.Height, row.width, row.height,
+                        chroma, row.hdr, convert::ColorConvert::ScaleFilter::Bilinear, error) ||
+        !converter.convert(source.Get(), {}, {}, error))
+        return false;
+    encode::EncoderOutput output;
+    if (!encoder.encode(converter.output(), true, 0, output, error)) return false;
+    const bool encoded = output.data && output.size && output.keyframe;
+    if (output.data) encoder.releaseOutput();
+    if (!encoded) error = "no keyframe for the converted picture";
+    if (encoded)
+        std::fprintf(stderr, "  NVENC HEVC %s: encoded an offscreen keyframe\n",
+                     row.hdr ? "Main10" : "4:4:4");
+    return encoded;
+}
+
 /// Opens @p row on the D3D11 encoder of @p api, and says the fingerprint —
 /// "refused: …" instead when the driver would not have it.
 std::string openD3d11(EncoderApi api, ID3D11Device* device, const Row& row, bool& opened)
@@ -158,6 +196,8 @@ std::string openD3d11(EncoderApi api, ID3D11Device* device, const Row& row, bool
         opened = encoder->init(device, row.codec, row.width, row.height, row.fps, row.kbps,
                                row.yuv444, row.hdr, row.intraRefresh, row.tuning, error);
         const uint32_t fingerprint = encoder->configFingerprint();
+        if (opened && row.codec == Codec::Hevc && (row.hdr || row.yuv444))
+            opened = encodeColorFrame(*encoder, device, row, error);
         encoder->stop();
         if (opened) return encode::ConfigFingerprint::text(fingerprint);
     } else {

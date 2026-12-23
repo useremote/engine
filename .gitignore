@@ -79,6 +79,7 @@ docs/*
 !docs/screenshots
 !docs/upstream
 !docs/optimisations-existant.md
+!docs/assets
 
 # Local benchmark prompt documents (never committed)
 docs/application/

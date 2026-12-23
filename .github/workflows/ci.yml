@@ -1,12 +1,21 @@
 name: Headless engine
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main, dev, experimental]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   native:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: git submodule update --init backend/native-host/third_party/openh264 backend/native-host/third_party/opus
       - run: cmake -S backend -B build -A x64
       - run: cmake --build build --config Release --parallel 4

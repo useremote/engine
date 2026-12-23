@@ -433,7 +433,7 @@ void configureAmf(amf::AMFComponent* encoder, const AmfRequest& request, AmfSetu
         switch (codec) {
         case Codec::H264: {
             // 16×16 macroblocks.
-            const amf_int64 total = ((width + 15) / 16) * ((height + 15) / 16);
+            const amf_int64 total = static_cast<amf_int64>((width + 15) / 16) * ((height + 15) / 16);
             const amf_int64 perSlot = total / refreshPeriod;
             encoder->SetProperty(AMF_VIDEO_ENCODER_INTRA_REFRESH_NUM_MBS_PER_SLOT,
                                  perSlot > 0 ? perSlot : 1);
@@ -442,7 +442,7 @@ void configureAmf(amf::AMFComponent* encoder, const AmfRequest& request, AmfSetu
         }
         case Codec::Hevc: {
             // 64×64 coding tree blocks.
-            const amf_int64 total = ((width + 63) / 64) * ((height + 63) / 64);
+            const amf_int64 total = static_cast<amf_int64>((width + 63) / 64) * ((height + 63) / 64);
             const amf_int64 perSlot = total / refreshPeriod;
             encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_INTRA_REFRESH_NUM_CTBS_PER_SLOT,
                                  perSlot > 0 ? perSlot : 1);

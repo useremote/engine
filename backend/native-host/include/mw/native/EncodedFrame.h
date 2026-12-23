@@ -99,6 +99,10 @@ struct EncodedFrame
     /// not say (Windows only, for now).
     int encoderKbps = 0;
 
+    /// The encoded picture carries PQ/BT.2020 or full chroma, respectively.
+    bool hdr = false;
+    bool yuv444 = false;
+
     /// MWSR's sharpness by zone (plan B, upscaler-mwsr-b.md §12 c), when the
     /// client asked for it (SessionConfig::mwsrZones) and this picture has it:
     /// one code per zone, row by row, `mwsrZonesX` × `mwsrZonesY` of them — 0

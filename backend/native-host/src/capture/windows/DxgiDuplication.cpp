@@ -172,7 +172,9 @@ bool DxgiDuplication::start(std::string& error)
     // Kept exactly as DXGI reports it — see DesktopRect on why the DPI
     // virtualization is wanted here and nowhere else.
     DXGI_OUTPUT_DESC outputDesc = {};
+    m_Monitor = nullptr;
     if (SUCCEEDED(m_Output->GetDesc(&outputDesc))) {
+        m_Monitor = outputDesc.Monitor;
         m_DesktopRect.left = static_cast<int>(outputDesc.DesktopCoordinates.left);
         m_DesktopRect.top = static_cast<int>(outputDesc.DesktopCoordinates.top);
         m_DesktopRect.right = static_cast<int>(outputDesc.DesktopCoordinates.right);

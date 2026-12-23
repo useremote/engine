@@ -61,7 +61,8 @@ void probeEncoders(GpuInfo& gpu)
         if (caps.usable) {
             gpu.encoders.push_back(EncoderApi::Nvenc);
             gpu.codecs = caps.codecs;
-            gpu.supports10Bit = caps.supports10Bit;
+            gpu.codecs10Bit = caps.codecs10Bit;
+            gpu.supports10Bit = !gpu.codecs10Bit.empty();
             gpu.codecs444 = caps.codecs444;
         }
         break;

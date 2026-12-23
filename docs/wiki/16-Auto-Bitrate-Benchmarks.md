@@ -4,7 +4,9 @@
 
 # 16. Auto Bitrate Benchmarks — picture quality and latency against bitrate
 
-This chapter records the measurements made in November 2026 to set the **Auto** bitrate (`computeAutoBitrate()` in `frontend/js/util/AutoBitrate.js`). Until then Auto was a single rule: 20 Mbit/s at 1920×1080, 60 fps, scaled by pixel count and frame rate (so 9 Mbit/s at 720p60), ×1.5 for HDR or 4:4:4, ×0.5 on a touch device. The question was simple: **how much bitrate does the picture actually need**, for which content, and what does a higher bitrate cost in latency?
+> **Remote Engine note.** The bitrate and encoder measurements apply to the native engine. The Auto bitrate rules live on in `backend/headless/AutoBitrate.js`; the web client, its settings page and the admin page named below do not exist in this fork.
+
+This chapter records the measurements made in November 2026 to set the **Auto** bitrate (`computeAutoBitrate()` in `backend/headless/AutoBitrate.js` (upstream `frontend/js/util/AutoBitrate.js`)). Until then Auto was a single rule: 20 Mbit/s at 1920×1080, 60 fps, scaled by pixel count and frame rate (so 9 Mbit/s at 720p60), ×1.5 for HDR or 4:4:4, ×0.5 on a touch device. The question was simple: **how much bitrate does the picture actually need**, for which content, and what does a higher bitrate cost in latency?
 
 As in [chapter 15](15-Client-Presentation-Benchmarks.md), the numbers hold for the setups described. Read them as **curves within a series**: where quality stops improving, and how fast it falls below that.
 

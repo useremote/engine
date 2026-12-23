@@ -25,6 +25,7 @@
 #include "LinkFeedback.h"
 #include "MouseKeys.h"
 #include "SessionConfig.h"
+#include "StreamStats.h"
 
 #include <functional>
 #include <memory>
@@ -251,8 +252,11 @@ protected:
     // constructor, which subclasses need. Protected rather than public: a bare
     // Session is not a thing anyone should be able to make.
     Session() = default;
+    StreamStats m_StreamStats;
 
 public:
+    StreamStats& streamStats() { return m_StreamStats; }
+
     /// Begin capturing and encoding. Callbacks start firing before this
     /// returns is NOT guaranteed — the first frame arrives when the display
     /// next presents, which on a still screen can be a while.
@@ -276,6 +280,11 @@ public:
     /// with its pressure and tilt. Valid after a successful start(); false on
     /// a platform, or an input path, that has no pen to make.
     virtual bool takesPen() { return false; }
+
+    /// Whether this session injects fingers as a touch screen's contacts
+    /// (InputEvent::Type::Touch). Valid after a successful start(); false on
+    /// a platform, or an input path, that has no touch screen to make.
+    virtual bool takesTouch() { return false; }
 
     /// Whether to draw the mouse pointer into the encoded picture.
     ///
@@ -367,6 +376,15 @@ public:
     /// re-chosen between two frames like a client screen that changed, and the
     /// encoder's per-frame budget follows. Safe from any thread.
     virtual void setClientFpsCap(int fps) = 0;
+
+    /// The picture size to encode, as a share of the size the session was built
+    /// at, 25 to 100. The viewer lowers it under sustained congestion or while
+    /// its tab is in the background and puts it back afterwards, with no
+    /// session restart: the converter and the encoder are rebuilt between two
+    /// frames (a keyframe follows), the way the CPU load cap does. The smaller
+    /// of this and the load cap's rung wins. Safe from any thread. A session
+    /// that cannot resize ignores it.
+    virtual void setClientScale(int /*percent*/) {}
 
     /// How many frames wait at the client's decoder input, said the moment a
     /// second one does and again when it is back to one (a `decodequeue`

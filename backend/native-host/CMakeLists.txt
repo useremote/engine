@@ -22,6 +22,7 @@ add_library(mw-native-host STATIC
     # The per-stage latency histograms every native figure is read through.
     # Pure arithmetic, no platform, so it is testable — and tested — anywhere.
     src/core/StageStats.cpp
+    src/core/StreamStats.cpp
     # Platform-neutral on purpose, and compiled everywhere for that reason: the
     # DualShock 4 report is pure arithmetic, and it is the part of the profile
     # that can be wrong in an interesting way (an inverted axis, a D-pad
@@ -70,6 +71,7 @@ if(WIN32)
         src/platform/windows/d3d12/DdaInterop.cpp
         src/capture/windows/DxgiDuplication.cpp
         src/capture/windows/WgcCapture.cpp
+        src/capture/windows/RemoteWindowCover.cpp
         src/capture/windows/CursorShape.cpp
         src/capture/windows/Win32Cursor.cpp
         src/convert/windows/ColorConvert.cpp
@@ -80,6 +82,7 @@ if(WIN32)
         src/input/windows/Win32Input.cpp
         src/input/windows/WinTextKeys.cpp
         src/input/windows/WinPen.cpp
+        src/input/windows/WinTouch.cpp
         src/input/windows/VigemGamepad.cpp
         third_party/vigem-client/src/ViGEmClient.cpp
         src/encode/windows/NvencApi.cpp
@@ -575,11 +578,15 @@ if(MW_BUILD_TESTS)
         tests/test_host_mute.cpp
         tests/test_evdev_keymap.cpp
         tests/test_pointer_clamp.cpp
+        tests/test_pointer_bounds.cpp
         tests/test_recentre_detector.cpp
         tests/test_wheel_carry.cpp
         tests/test_pen_track.cpp
         tests/test_win_pen.cpp
+        tests/test_touch_track.cpp
+        tests/test_win_touch.cpp
         tests/test_uinput_pen.cpp
+        tests/test_uinput_touch.cpp
         tests/test_natural_scroll.cpp
         tests/test_xkb_text_map.cpp
         tests/test_absolute_map.cpp

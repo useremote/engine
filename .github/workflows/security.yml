@@ -1,0 +1,45 @@
+# Secret scan. CodeQL runs through GitHub's default setup (repository settings, Code security), which refuses results
+# from a CodeQL job in a workflow, so there is none here. The gitleaks CLI is used directly, because gitleaks-action
+# needs a paid license for organizations.
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev, experimental]
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          name="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl --fail --silent --show-error --location -O "${base}/${name}"
+          curl --fail --silent --show-error --location -O "${base}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          # The pinned checksum and the one the release publishes must both match the download.
+          echo "${GITLEAKS_SHA256}  ${name}" | sha256sum --check -
+          grep " ${name}\$" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum --check -
+          tar -xzf "${name}" gitleaks
+          ./gitleaks version
+      - name: Scan the full history
+        run: ./gitleaks git --config .github/gitleaks.toml --redact --verbose --exit-code 1 .
