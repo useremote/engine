@@ -1,5 +1,6 @@
-# Free security scans. The repository is public, so CodeQL is available. Secret scanning uses the
-# gitleaks CLI directly, because gitleaks-action needs a paid license for organizations.
+# Secret scan. CodeQL runs through GitHub's default setup (repository settings, Code security), which refuses results
+# from a CodeQL job in a workflow, so there is none here. The gitleaks CLI is used directly, because gitleaks-action
+# needs a paid license for organizations.
 name: Security
 
 on:
@@ -42,39 +43,3 @@ jobs:
           ./gitleaks version
       - name: Scan the full history
         run: ./gitleaks git --config .github/gitleaks.toml --redact --verbose --exit-code 1 .
-
-  codeql:
-    name: CodeQL (${{ matrix.language }})
-    runs-on: windows-latest
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - language: actions
-            build-mode: none
-          - language: c-cpp
-            build-mode: manual
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
-      - name: Initialize the native submodules
-        if: matrix.language == 'c-cpp'
-        run: git submodule update --init backend/native-host/third_party/openh264 backend/native-host/third_party/opus
-      # Only the headless engine is built, so CodeQL does not trace the web client or upstream tooling.
-      - name: Build the headless engine
-        if: matrix.language == 'c-cpp'
-        run: |
-          cmake -S backend -B build -A x64
-          cmake --build build --config Release --target remote-engine --parallel 4
-      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          category: "/language:${{ matrix.language }}"

@@ -1,10 +1,10 @@
 <p align="center"><img src="docs/assets/useremote-wordmark.svg" alt="useremote" width="320"></p>
 
 <p align="center">
-  <a href="https://github.com/useremote/remote-engine/actions/workflows/ci.yml"><img alt="Headless engine workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/remote-engine/ci.yml?branch=dev&label=build&style=flat-square"></a>
-  <a href="https://github.com/useremote/remote-engine/actions/workflows/security.yml"><img alt="Security workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/remote-engine/security.yml?branch=dev&label=security%20scans&style=flat-square"></a>
+  <a href="https://github.com/useremote/remote-engine/actions/workflows/ci.yml"><img alt="Headless engine workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/remote-engine/ci.yml?branch=main&label=build&style=flat-square"></a>
+  <a href="https://github.com/useremote/remote-engine/actions/workflows/security.yml"><img alt="Security workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/remote-engine/security.yml?branch=main&label=security%20scans&style=flat-square"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/useremote/remote-engine?style=flat-square"></a>
-  <a href="https://github.com/useremote/remote-engine/commits/dev"><img alt="Last commit" src="https://img.shields.io/github/last-commit/useremote/remote-engine/dev?style=flat-square"></a>
+  <a href="https://github.com/useremote/remote-engine/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/useremote/remote-engine/main?style=flat-square"></a>
   <img alt="Language: C++" src="https://img.shields.io/badge/language-C%2B%2B-00599C?style=flat-square">
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
   <a href="https://github.com/linckosz/moonlight-web"><img alt="Fork of moonlight-web" src="https://img.shields.io/badge/fork%20of-moonlight--web-8957E5?style=flat-square"></a>
