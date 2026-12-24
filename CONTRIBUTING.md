@@ -20,8 +20,8 @@ Qt, Node.js and OpenSSL are not required.
 ## 2. Clone and build
 
 ```bash
-git clone https://github.com/useremote/remote-engine.git
-cd remote-engine
+git clone https://github.com/useremote/engine.git
+cd engine
 git submodule update --init backend/native-host/third_party/openh264 backend/native-host/third_party/opus
 
 cmake -S backend -B build -A x64

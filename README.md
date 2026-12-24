@@ -1,17 +1,17 @@
 <p align="center"><img src="docs/assets/useremote-wordmark.svg" alt="useremote" width="320"></p>
 
 <p align="center">
-  <a href="https://github.com/useremote/remote-engine/actions/workflows/ci.yml"><img alt="Headless engine workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/remote-engine/ci.yml?branch=main&label=build&style=flat-square"></a>
-  <a href="https://github.com/useremote/remote-engine/actions/workflows/security.yml"><img alt="Security workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/remote-engine/security.yml?branch=main&label=security%20scans&style=flat-square"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/useremote/remote-engine?style=flat-square"></a>
-  <a href="https://github.com/useremote/remote-engine/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/useremote/remote-engine/main?style=flat-square"></a>
+  <a href="https://github.com/useremote/engine/actions/workflows/ci.yml"><img alt="Headless engine workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/engine/ci.yml?branch=main&label=build&style=flat-square"></a>
+  <a href="https://github.com/useremote/engine/actions/workflows/security.yml"><img alt="Security workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/engine/security.yml?branch=main&label=security%20scans&style=flat-square"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/useremote/engine?style=flat-square"></a>
+  <a href="https://github.com/useremote/engine/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/useremote/engine/main?style=flat-square"></a>
   <img alt="Language: C++" src="https://img.shields.io/badge/language-C%2B%2B-00599C?style=flat-square">
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
   <a href="https://github.com/linckosz/moonlight-web"><img alt="Fork of moonlight-web" src="https://img.shields.io/badge/fork%20of-moonlight--web-8957E5?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <em><b>Remote Engine</b> is the <b>headless streaming engine</b> of <a href="https://github.com/useremote/remote">Remote</a>: a pipe-only child process that captures and encodes this machine and speaks a small text and binary protocol over <b>stdin and stdout</b>.</em>
+  <em><b>Remote Engine</b> is the <b>headless streaming engine</b> of <a href="https://github.com/useremote/connect">Remote</a>: a pipe-only child process that captures and encodes this machine and speaks a small text and binary protocol over <b>stdin and stdout</b>.</em>
 </p>
 
 <p align="center">
