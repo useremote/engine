@@ -1,23 +1,21 @@
-# Security Policy
+# Security policy
 
-## Reporting a vulnerability
+How to report a security problem in Remote Engine, and which versions get fixes.
 
-Report it privately through the **Security** tab of this repository on GitHub ("Report a vulnerability"). Please do not open a public issue.
+## Report a vulnerability
 
-Please include what you need to reproduce it: the commit or build of `remote-engine.exe`, the platform, the access argument (`full`, `user`, `view` or `probe`), and the steps. A proof of concept helps but is not required.
+Report it privately through [GitHub's report form](https://github.com/useremote/engine/security/advisories/new), not in a public issue. Say which version of Remote Connect or commit of the engine you use, what happens and how to repeat it.
 
-- **Acknowledgement:** within 7 days.
-- **Assessment:** within 30 days, with a decision on whether it will be fixed and a rough timeline.
-- **Disclosure:** please give 90 days before publishing, or until a fix ships if that comes sooner.
+For the app on each PC, use [Remote Connect's form](https://github.com/useremote/connect/security/advisories/new). For the dashboard, use [Remote Server's form](https://github.com/useremote/server/security/advisories/new). If you aren't sure, any of them is fine.
 
-These timelines are targets rather than guarantees. A problem that is in upstream's native host and not in this fork's changes may also be reported to the [Moonlight Web](https://github.com/linckosz/moonlight-web) maintainer.
+You get an answer within 7 days and a decision within 30 days. These are goals, not guarantees. Please wait 90 days before you publish, or until a fix is out if that is sooner.
+
+If the problem is also in [Moonlight Web](https://github.com/linckosz/moonlight-web), you can report it to its author too.
 
 ## Supported versions
 
-Only the latest `dev` build shipped inside Remote receives fixes.
+Only the engine in the latest stable release of Remote Connect gets fixes.
 
-## What this software does
+## How it protects you
 
-Remote Engine captures a desktop and injects keyboard, mouse, touch and gamepad input into it. **It has no listener and does no authentication**: whoever holds its stdin and stdout controls the machine. Remote owns sign-in, pairing and authorization, and starts the engine with the narrowest scope that fits (`view` accepts no input, `user` no elevated input). Treat the engine and its parent like any remote-desktop host.
-
-The repository is scanned on every pull request and weekly with gitleaks (secrets) and CodeQL (C++).
+What Remote Engine protects, and what it doesn't, is in [docs/security.md](docs/security.md).

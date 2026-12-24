@@ -20,7 +20,7 @@ WASAPI loopback (Windows) or PipeWire is encoded to Opus and written as type 3 r
 
 ## 5.4 Input path
 
-Input lines on stdin are parsed by [input.h](../../backend/headless/input.h): keys, buttons, wheel, `move` in 0-10000 units and native touch, `touch <down|move|up|cancel> <id> <x> <y> [pressure]`. The `view` scope rejects all of them; only `full` allows elevated input. Gamepads follow upstream's virtual device drivers where the host provides them.
+Input lines on stdin are parsed by [input.h](../../backend/headless/input.h): keys, buttons, wheel, `move` in 0-10000 units and native touch, `touch <down|move|up|cancel> <id> <x> <y> [pressure]`. The `view` scope rejects all of them; only `elevated` and `full` allow elevated input. Gamepads follow upstream's virtual device drivers where the host provides them.
 
 ## 5.5 Session lifecycle
 
