@@ -74,6 +74,7 @@ backend/.cache/
 # Docs: keep only wiki, design docs, screenshots, upstream patches and the
 # standing plan for the other pipelines tracked
 docs/*
+!docs/*.md
 !docs/wiki
 !docs/design
 !docs/screenshots

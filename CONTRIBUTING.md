@@ -1,50 +1,26 @@
-# Contributing to Remote Engine
+# Contributing
 
-Thanks for wanting to contribute! This guide covers how to build the engine, run the tests and open a pull request. Remote Engine is a headless fork of [Moonlight Web](https://github.com/linckosz/moonlight-web); the fork builds only `backend/headless` and `backend/native-host` through **CMake**.
+How to change Remote Engine and send the change in.
 
----
+## Set up
 
-## 1. Install the toolchain
+Follow [docs/development.md](docs/development.md) to get the code, build it and run the tests.
 
-| Tool | Why | Link |
-|---|---|---|
-| **Git** | clone and submodules | <https://git-scm.com/downloads> |
-| **CMake 3.22 or later** | build system | <https://cmake.org/download/> |
-| **Visual Studio 2022** | install the "Desktop development with C++" workload (MSVC v143, Windows SDK) | <https://visualstudio.microsoft.com/downloads/> |
-| **NASM** (optional) | OpenH264 acceleration, used when `REMOTE_ENGINE_NASM` is on | <https://www.nasm.us/> |
+## Make a change
 
-Qt, Node.js and OpenSSL are not required.
+- Branch from `dev` and keep the change to one topic.
+- Add or update a test when behavior changes.
+- Update the page in `docs/` that covers it. Arguments, exit codes and the probe are in [docs/commands.md](docs/commands.md), lines and records in [docs/architecture.md](docs/architecture.md).
+- Never commit settings, keys or credentials.
+- Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/) and code comments in short English.
+- Keep code that came from Moonlight Web recognizable, so its changes stay easy to merge. When you take a change from there, name its commit and author, see [docs/fork.md](docs/fork.md#taking-changes-from-upstream).
 
----
+## Open a pull request
 
-## 2. Clone and build
+Open it into `dev` and say what changed and how you tested it. CI must pass before it is merged.
 
-```bash
-git clone https://github.com/useremote/engine.git
-cd engine
-git submodule update --init backend/native-host/third_party/openh264 backend/native-host/third_party/opus
+Report security problems [privately](SECURITY.md), not in a pull request or issue.
 
-cmake -S backend -B build -A x64
-cmake --build build --config Release
-ctest --test-dir build -C Release --output-on-failure
-```
+## License
 
-The executable is `remote-engine.exe`; it takes one argument (`full`, `user`, `view` or `probe`) and reads its settings line from stdin. See the process contract in the [README](README.md#process-contract).
-
----
-
-## 3. Open a pull request
-
-- **Branch** from `dev`, keep changes focused on one area.
-- **Commit messages** follow **[Conventional Commits](https://www.conventionalcommits.org/)**, see the git history for the style.
-- Make sure `ctest` passes. CI runs the **Headless engine** and **Security** workflows (build, tests, gitleaks, CodeQL) on every pull request.
-- Update [README.md](README.md) when the process contract changes (settings line, commands, exit codes, record types).
-- When you backport an upstream change, name the upstream commit or pull request in the message and note it in [docs/upstream-review.md](docs/upstream-review.md).
-
----
-
-## Code style
-
-- Clean, simple, robust. Avoid over-engineering.
-- **Comments in code: always in English**, concise (1-2 lines max).
-- C++17. Keep upstream-derived code recognizable so merges from `upstream/main` stay cheap.
+Your change is licensed under the same [GPL-3.0 license](LICENSE) as the rest of the repository. Keep the existing copyright notices and credits.

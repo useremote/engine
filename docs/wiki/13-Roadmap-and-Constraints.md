@@ -10,7 +10,7 @@ Upstream's roadmap tracked the web server, the frontend, the installers and the 
 
 | Area | Item |
 |---|---|
-| Upstream sync | Review and backport upstream changes under `backend/native-host` and the retained JavaScript, see [upstream-review.md](../upstream-review.md) |
+| Upstream sync | Review and backport upstream changes under `backend/native-host` and the retained JavaScript, see [docs/upstream](../upstream/review-2026-12-23.md) |
 | Probe | The probe reports the encoder every display would use; per-display differences are not reported |
 | Statistics | Input timing stops at the encode; transport and display are outside the measurement |
 | Touch | A host that cannot create a touch screen drops the lines silently |

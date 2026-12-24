@@ -6,9 +6,9 @@ This wiki is the technical documentation of the fork, trimmed from upstream's wi
 
 ## How to read this wiki
 
-- **New contributor?** Read the [README](../../README.md) for the process contract, then [Architecture](02-Architecture.md), then [Build, CI & Testing](11-Build-CI-Testing.md) before opening a pull request.
-- **Integrating the engine?** The process contract, the settings line, exit codes, native touch, monitor switching, the codec probe and the statistics record are in the [README](../../README.md).
-- **Tracking upstream?** See [upstream-review.md](../upstream-review.md).
+- **New contributor?** Read the [commands](../commands.md) and the [settings line, commands and records](../architecture.md), then [Architecture](02-Architecture.md), then [Build, CI & Testing](11-Build-CI-Testing.md) before opening a pull request.
+- **Integrating the engine?** The exit codes and the codec probe are in [Commands](../commands.md). The settings line, native touch, monitor switching and the statistics record are in [Architecture](../architecture.md).
+- **Tracking upstream?** See [Fork and license](../fork.md#taking-changes-from-upstream).
 
 ## Table of contents
 

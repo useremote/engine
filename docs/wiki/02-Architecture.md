@@ -9,7 +9,7 @@
 ```
   REMOTE DESKTOP APP (controller)                REMOTE ENGINE (remote-engine.exe)
  +--------------------------------+   stdin    +---------------------------------------+
- | sign-in, pairing, authorization| ---------> | argv[1]: full | user | view | probe   |
+ | sign-in, pairing, authorization| ---------> | view | user | elevated | full | probe |
  | transport to the viewer        |            | settings line, input lines,           |
  |                                |   stdout   | "display <id>", "stats"               |
  |                                | <--------- |                                       |
@@ -22,7 +22,7 @@
                                                +---------------------------------------+
 ```
 
-The engine has **no listener**. The controller starts it with one argument, writes the settings line and then commands, and reads binary records: keyframes, deltas, Opus packets, the selected display and statistics. The wire format is in the [README](../../README.md#process-contract). Authentication, authorization, transport and encryption to the viewer belong to the controller.
+The engine has **no listener**. The controller starts it with an access level, writes the settings line and then commands, and reads binary records: keyframes, deltas, Opus packets, the selected display and statistics. The wire format is in [Architecture](../architecture.md#output-records). Authentication, authorization, transport and encryption to the viewer belong to the controller.
 
 ## 2.2 What the fork keeps and removes
 
